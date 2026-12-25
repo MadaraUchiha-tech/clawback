@@ -10,7 +10,7 @@
     "api": {
       "root": "api",
       "entrypoint": "server:app",
-      "functions": { "server.py": { "maxDuration": 90 } }
+      "functions": { "server.py": { "maxDuration": 300 } }
     }
   },
   "rewrites": [

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, type Claim, type Invoice, type Letter, type Problem, take } from "../api";
-import { day, daysAgo, money, timeLeft } from "../format";
+import { day, daysAgo, missing, money, timeLeft } from "../format";
 import { Dialog, Failed, Loading, Slip } from "../parts/bits";
 import { useSupplierPage } from "../parts/Guide";
 import { useAction, useCurrency, useDecision, useIsOwner, useMe } from "../parts/hooks";
@@ -20,7 +20,6 @@ export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim 
 	const path = { params: { path: { claim: claim.id } } };
 	const chase = useAction((_: undefined) => take(api.POST("/api/claims/{claim}/chase", path)), setReminder);
 	const takeBack = useAction((_: undefined) => take(api.POST("/api/claims/{claim}/take-back", path)));
-	const open = Number(claim.amount) - Number(claim.credited);
 	const left = timeLeft(claim.deadline);
 	const settled = claim.status === "settled";
 	const some = Number(claim.credited) > 0;
@@ -97,7 +96,7 @@ export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim 
 			<Slip
 				colour={settled ? "green" : claim.status === "closed" ? "white" : "pink"}
 				stub={money(
-					claim.status === "sent" || claim.status === "open" ? String(open) : claim.amount,
+					claim.status === "sent" || claim.status === "open" ? missing(claim) : claim.amount,
 					currency,
 				)}
 				actions={actions}
@@ -406,8 +405,7 @@ function Assign({ invoice, rest }: { invoice: Invoice; rest: number }) {
 				{fitting.map((claim) => (
 					<li key={claim.id} className="row apart">
 						<span>
-							Invoice {claim.number}, {money(String(Number(claim.amount) - Number(claim.credited)), currency)}{" "}
-							open
+							Invoice {claim.number}, {money(missing(claim), currency)} open
 						</span>
 						<button
 							type="button"

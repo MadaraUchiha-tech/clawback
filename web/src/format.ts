@@ -13,6 +13,11 @@ export function money(value: Amount, currency: string): string {
 	}).format(Number(value));
 }
 
+/** What hasn't come back yet of a claim. */
+export function missing(claim: { amount: string; credited: string }): string {
+	return (Number(claim.amount) - Number(claim.credited)).toFixed(2);
+}
+
 /** "4.000" as "4", "7.385" as "7.385" */
 export function count(value: Amount): string {
 	if (value == null) return "";

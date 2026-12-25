@@ -149,6 +149,28 @@ test("a person repairs what the camera couldn't see", async ({ page }) => {
 	await expect(page.getByRole("heading", { name: "Greenmarket Produce Co" })).toBeVisible();
 });
 
+test("what somebody types is never thrown away", async ({ page }) => {
+	await openDemo(page);
+	await slip(page, "£16.15").getByRole("link", { name: "See the claim" }).click();
+	await page.getByRole("button", { name: "Something was missing or damaged" }).click();
+	const salmon = page.getByLabel("Arrived: SALMON FILLET SIDE C/W");
+	await salmon.fill("7,1");
+	await salmon.press("Enter");
+	await expect(slip(page, "Ready to claim")).toContainText("Billed for 7.385 kg, but only 7.1 arrived");
+	await salmon.fill("seven");
+	await salmon.press("Enter");
+	await expect(salmon).toHaveValue("7.1");
+	await expect(slip(page, "Ready to claim")).toContainText("only 7.1 arrived");
+
+	await page.getByRole("button", { name: "Correct the numbers" }).click();
+	await page.getByRole("button", { name: "Add discounts" }).click();
+	const discount = page.getByLabel("Less %, OLIVE OIL EXT VIRGIN 5LTR");
+	await discount.fill("5");
+	await discount.fill("");
+	await discount.fill("10");
+	await expect(discount).toHaveValue("10");
+});
+
 test("a new agreed price checks older invoices again", async ({ page }) => {
 	await openDemo(page);
 	await page.getByRole("link", { name: "Suppliers" }).click();

@@ -11,7 +11,7 @@ import pytest
 from conftest import Restaurant
 
 from clawback import intake
-from clawback.db import Pool, check_role, tenant
+from clawback.db import ChangedMigration, Pool, check_role, migrate, tenant
 from clawback.errors import Conflict, Invalid
 from clawback.intake import Picture
 from clawback.reading.invoice import Line, Reading
@@ -174,6 +174,17 @@ def test_businesses_never_see_each_other(pool: Pool, new_restaurant: Callable[[]
             assert db.execute(f"SELECT 1 FROM {table}").fetchall() == [], "without a business there is nothing to see"  # type: ignore[arg-type]
     with pytest.raises(Exception, match="row-level security"), tenant(pool, mine.id) as db:
         db.execute("INSERT INTO suppliers (business_id, name) VALUES (%s, 'x')", [other.id])
+
+
+def test_an_edited_migration_is_noticed(pool: Pool) -> None:
+    """Databases that already have it would never get the change."""
+    assert migrate(pool) == []
+    with pool.connection() as db:
+        db.execute("UPDATE migrations SET sha256 = 'other' || sha256")
+    with pytest.raises(ChangedMigration, match="001_init"):
+        migrate(pool)
+    with pool.connection() as db:
+        db.execute("UPDATE migrations SET sha256 = substr(sha256, 6)")
 
 
 def test_every_table_with_a_business_is_protected(pool: Pool) -> None:

@@ -63,6 +63,6 @@ jobs:
       - uses: actions/checkout@v7
       - run: docker compose up --build --detach --wait --wait-timeout 240 web worker
       - name: An invoice goes in and comes out read
-        run: python3 deploy/smoke.py http://localhost:8000 api/src/clawback/samples/hv-208841.jpg
+        run: python3 deploy/smoke.py http://localhost:8000
       - if: failure()
         run: docker compose logs

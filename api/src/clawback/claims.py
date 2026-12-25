@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, LiteralString
 from uuid import UUID
 
 from psycopg.rows import DictRow
@@ -17,6 +17,7 @@ from .locking import day_of, lock
 from .matching import fold_number
 
 LINK = timedelta(days=120)
+FIXED: LiteralString = "(c.sent_at IS NOT NULL OR c.status = 'closed')"
 NOTHING = Decimal(0)
 
 Letter = tuple[str, str]
@@ -25,10 +26,8 @@ Answer = Literal["accepted", "disputed"]
 
 def is_fixed(db: Db, invoice: UUID) -> bool:
     """Once a claim has been sent, what it says can't change any more."""
-    row = db.execute(
-        "SELECT sent_at IS NOT NULL OR status = 'closed' AS fixed FROM claims WHERE invoice_id = %s", [invoice]
-    ).fetchone()
-    return bool(row and row["fixed"])
+    query = "SELECT 1 FROM claims c WHERE c.invoice_id = %s AND " + FIXED
+    return db.execute(query, [invoice]).fetchone() is not None
 
 
 def _claim(db: Db, claim: UUID) -> DictRow:
@@ -169,20 +168,43 @@ def note_amount(note: DictRow) -> Decimal:
 
 def recount(db: Db, invoice: UUID) -> None:
     """The claim for an invoice is new or has another amount. Some of it may have come back before it was sent, because
-    drivers write credit notes at the door."""
-    claim = one(db, "SELECT id, supplier_id, amount FROM claims WHERE invoice_id = %s", [invoice])
-    credited = one(db, "SELECT coalesce(sum(amount), 0) AS sum FROM credits WHERE claim_id = %s", [claim["id"]])["sum"]
+    drivers write credit notes at the door. What the same notes gave to other claims stays there."""
+    claim = one(
+        db,
+        """SELECT c.id, c.supplier_id, c.amount, i.number_key FROM claims c JOIN invoices i ON i.id = c.invoice_id
+           WHERE c.invoice_id = %s""",
+        [invoice],
+    )
     notes = db.execute(
-        """SELECT n.id FROM invoices n
+        """SELECT n.id, n.goods, n.tax, n.total, n.text, used.here, used.elsewhere
+           FROM invoices n CROSS JOIN LATERAL (
+             SELECT coalesce(sum(amount) FILTER (WHERE claim_id = %(id)s), 0) AS here,
+                    coalesce(sum(amount) FILTER (WHERE claim_id <> %(id)s), 0) AS elsewhere
+             FROM credits WHERE note_id = n.id) used
            WHERE n.supplier_id = %(supplier_id)s AND n.is_credit AND n.status = 'checked'
-             AND (NOT EXISTS (SELECT 1 FROM credits WHERE note_id = n.id) OR (%(too_much)s
-                  AND EXISTS (SELECT 1 FROM credits WHERE note_id = n.id AND claim_id = %(id)s)))
+             AND (used.here > 0 OR coalesce(n.goods, n.total) > used.elsewhere)
            ORDER BY n.created_at""",
-        {**claim, "too_much": credited > claim["amount"]},
+        claim,
     ).fetchall()
+    left, unused = Decimal(claim["amount"]), []
     for note in notes:
-        apply_note(db, note["id"], only_if_named=True)
+        named = _names(note, claim["number_key"])
+        if note["here"] or (note["elsewhere"] and named):
+            part = min(note_amount(note) - note["elsewhere"], left)
+            left -= max(part, NOTHING)
+            db.execute("DELETE FROM credits WHERE claim_id = %s AND note_id = %s", [claim["id"], note["id"]])
+            if part > 0:
+                _credit(db, claim["id"], note["id"], part)
+        elif named:
+            unused.append(note["id"])
+    for identity in unused:
+        apply_note(db, identity, only_if_named=True)
     _refresh(db, claim["id"])
+
+
+def _names(note: DictRow, number_key: str | None) -> bool:
+    """Whether a credit note says which invoice it is for. Very short numbers could be anything."""
+    return bool(number_key and len(number_key) >= 4 and number_key in fold_number(note["text"]))
 
 
 def apply_note(db: Db, note: UUID, only_if_named: bool = False) -> None:
@@ -207,8 +229,7 @@ def apply_note(db: Db, note: UUID, only_if_named: bool = False) -> None:
         [row["supplier_id"]],
     ).fetchall()
     amount = note_amount(row)
-    text = fold_number(row["text"])
-    named = [c for c in waiting if c["number_key"] and len(c["number_key"]) >= 4 and c["number_key"] in text]
+    named = [c for c in waiting if _names(row, c["number_key"])]
     exact = [c for c in waiting if c["status"] == "sent" and c["remaining"] == amount and not only_if_named]
     if len(named) == 1 or (named and sum(c["remaining"] for c in named) == amount):
         chosen = named

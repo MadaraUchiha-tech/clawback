@@ -24,9 +24,17 @@ END
 docker compose up --build --detach
 ```
 
-This starts the database, creates the tables, and runs one web server on port 8000 and one worker. Put a proxy in front of it that
-adds HTTPS and sets `X-Real-IP`, such as Caddy or nginx. Without such a proxy keep `TRUST_PROXY=0`, or visitors could choose
-their own address and get around the limits.
+This starts the database, creates the tables, and runs one web server and one worker. Only this computer can reach the web server,
+on port 8000. Put a proxy in front of it that adds HTTPS and sets `X-Real-IP` to the address of the visitor, such as Caddy or
+nginx. `TRUST_PROXY=1` makes Clawback believe that header, so nobody may be able to go around the proxy. That's why `BIND` is
+`127.0.0.1` unless you change it.
+
+The database takes its two passwords only when it is created. If you tried Clawback before you wrote `.env`, either start again
+with an empty database (`docker compose down --volumes` deletes everything in it), or change them:
+
+```sh
+docker compose exec db psql -U clawback_owner -d clawback -c '\password clawback_owner' -c '\password clawback_app'
+```
 
 More invoices than one worker can read: `docker compose up --detach --scale worker=3`.
 
@@ -59,9 +67,10 @@ All settings are environment variables. [`.env.example`](../.env.example) explai
   worker.
 - **Logs** are JSON, one line per event, without names, links or addresses. Each answer has an `X-Request-Id`, and the same id is in
   the log and in the message that a person sees after an error.
-- **Check a server from outside:** `python3 deploy/smoke.py https://clawback.example.com photo.jpg` adds a photo to the demo and
-  waits until it has been read. It needs `DEMO=1`.
+- **Check a server from outside:** `python3 deploy/smoke.py https://clawback.example.com` adds a photo to the demo and waits until
+  it has been read. It needs `DEMO=1`.
 - **Backups:** everything is in PostgreSQL, including the photos. `pg_dump` is a full backup, and `pg_restore` brings everything back.
-- **Updates:** run `migrate` first, then the new version. A worker finishes the invoice it's reading before it stops, for which it
-  needs up to a minute.
+- **Updates:** run `migrate` first, then the new version. A worker finishes the invoice it's reading before it stops. After a
+  minute Docker stops it anyway, and another worker reads that file again. Migrations only go forward, and `migrate` refuses to
+  run if one that this database already has was edited.
 - **Somebody forgot their password** and the server can't send email: `python -m clawback reset-password their@email`.

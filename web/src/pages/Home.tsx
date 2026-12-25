@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { api, type Card, type Claim, pageUrl, type Schemas, take } from "../api";
-import { daysAgo, money, timeLeft } from "../format";
+import { daysAgo, missing, money, timeLeft } from "../format";
 import { CouldNotLoad, Failed, Loading, Slip, useTitle } from "../parts/bits";
 import { useAction, useCurrency, useDecision, useInbox, useMe } from "../parts/hooks";
 import { useSample } from "../parts/samples";
@@ -90,15 +90,12 @@ function Go({ to, children }: { to: string; children: ReactNode }) {
 	);
 }
 
-/** What is still missing. */
-const rest = (claim: Claim) => String(Number(claim.amount) - Number(claim.credited));
-
 function ToSend({ claim }: { claim: Claim }) {
 	const left = timeLeft(claim.deadline);
 	return (
 		<Slip
 			colour="pink"
-			stub={money(rest(claim), useCurrency())}
+			stub={money(missing(claim), useCurrency())}
 			actions={<Go to={`/invoices/${claim.invoice_id}`}>See the claim</Go>}
 		>
 			<strong>{claim.supplier} charged too much</strong>
@@ -115,7 +112,7 @@ function ToChase({ claim }: { claim: Claim }) {
 	return (
 		<Slip
 			colour="pink"
-			stub={money(rest(claim), currency)}
+			stub={money(missing(claim), currency)}
 			actions={<Go to={`/invoices/${claim.invoice_id}`}>Follow up</Go>}
 		>
 			<strong>
@@ -247,7 +244,7 @@ function Waiting({ claims }: { claims: Claim[] }) {
 							<th>Invoice</th>
 							<th>Claimed</th>
 							<th className="wide-only">Their answer</th>
-							<th className="right">Amount</th>
+							<th className="right">Still missing</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -268,7 +265,7 @@ function Waiting({ claims }: { claims: Claim[] }) {
 												? "None yet, but they opened it"
 												: "Not opened yet")}
 								</td>
-								<td className="right">{money(claim.amount, currency)}</td>
+								<td className="right">{money(missing(claim), currency)}</td>
 							</tr>
 						))}
 					</tbody>

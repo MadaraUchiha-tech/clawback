@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { api, type Invoice, type Line, type Schemas, take } from "../api";
-import { amountOf, count, money, price } from "../format";
+import { amountOf, count, money, price, typed } from "../format";
 import { Failed } from "../parts/bits";
 import { useAction, useCurrency } from "../parts/hooks";
 import { shrink } from "../parts/shrink";
@@ -98,7 +98,8 @@ function Quantity({ line }: { line: Line }) {
 
 function Counter({ invoice, line }: { invoice: string; line: Line }) {
 	const billed = Number(line.quantity);
-	const [value, setValue] = useState(count(line.received ?? line.quantity));
+	const saved = count(line.received ?? line.quantity);
+	const [value, setValue] = useState(saved);
 	const save = useAction((next: { received: number; shortage: Shortage | null }) =>
 		take(
 			api.POST("/api/invoices/{invoice}/count", {
@@ -121,7 +122,7 @@ function Counter({ invoice, line }: { invoice: string; line: Line }) {
 		setValue(count(inside.toFixed(3)));
 		if (inside !== Number(line.received ?? line.quantity)) save.run({ received: inside, shortage: reason });
 	};
-	const now = Number(value);
+	const now = Number(typed(value) ?? saved);
 	const pieces = Number.isInteger(billed); // 7.385 kg can't be counted down one by one
 	const name = line.description;
 	const step = (by: 1 | -1) => (
@@ -144,7 +145,7 @@ function Counter({ invoice, line }: { invoice: string; line: Line }) {
 						aria-label={`Arrived: ${name}`}
 						value={value}
 						onChange={(event) => setValue(event.target.value)}
-						onBlur={() => set(Number.isFinite(now) && value !== "" ? now : billed)}
+						onBlur={() => set(Number(typed(value) ?? saved))}
 						onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
 					/>
 					{pieces && step(1)}
@@ -157,7 +158,9 @@ function Counter({ invoice, line }: { invoice: string; line: Line }) {
 						aria-label={`Why, ${name}`}
 						value={reason}
 						disabled={save.busy}
-						onChange={(event) => save.run({ received: now, shortage: event.target.value as Shortage })}
+						onChange={(event) =>
+							save.run({ received: Number(saved), shortage: event.target.value as Shortage })
+						}
 					>
 						{REASONS.map(([key, text]) => (
 							<option key={key} value={key}>

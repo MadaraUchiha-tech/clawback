@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from importlib import resources
@@ -16,6 +17,10 @@ from psycopg_pool import ConnectionPool
 
 Db = Connection[DictRow]
 Pool = ConnectionPool[Db]
+
+
+class ChangedMigration(Exception):
+    """A migration that this database already has was edited afterwards."""
 
 
 class NotSafe(Exception):
@@ -53,13 +58,22 @@ def migrate(pool: Pool) -> list[str]:
     files = sorted((f for f in folder.iterdir() if f.name.endswith(".sql")), key=lambda f: f.name)
     with pool.connection() as db, db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(727001)")  # two servers starting together: one waits
-        db.execute("CREATE TABLE IF NOT EXISTS migrations (name text PRIMARY KEY, at timestamptz DEFAULT now())")
-        done = {row["name"] for row in db.execute("SELECT name FROM migrations")}
-        missing = [f for f in files if f.name not in done]
-        for file in missing:
-            db.execute(file.read_text())
-            db.execute("INSERT INTO migrations (name) VALUES (%s)", [file.name])
-        return [file.name for file in missing]
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS migrations (
+                 name text PRIMARY KEY, sha256 text NOT NULL, at timestamptz NOT NULL DEFAULT now())"""
+        )
+        done = {row["name"]: row["sha256"] for row in db.execute("SELECT name, sha256 FROM migrations")}
+        added = []
+        for file in files:
+            text = file.read_text()
+            digest = hashlib.sha256(text.encode()).hexdigest()
+            if done.get(file.name, digest) != digest:
+                raise ChangedMigration(f"{file.name} was changed after it ran here. Put the change into a new file.")
+            if file.name not in done:
+                db.execute(text)
+                db.execute("INSERT INTO migrations (name, sha256) VALUES (%s, %s)", [file.name, digest])
+                added.append(file.name)
+        return added
 
 
 def grant(pool: Pool, app_url: str) -> None:

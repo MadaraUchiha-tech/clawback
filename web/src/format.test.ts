@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { amountOf, count, day, money, multiplies, price, timeLeft, typed } from "./format";
+import { amountOf, count, day, missing, money, multiplies, price, timeLeft, typed } from "./format";
 
 test("money and numbers", () => {
 	expect(money("1234.5", "GBP")).toBe("£1,234.50");
@@ -55,4 +55,9 @@ test("units are written out when we know them", () => {
 	expect(amountOf("7.385", "KG")).toBe("7.385 kg");
 	expect(amountOf("3.000", "EA")).toBe("3");
 	expect(amountOf("2.000", null)).toBe("2");
+});
+
+test("what is still missing of a claim", () => {
+	expect(missing({ amount: "16.15", credited: "5.00" })).toBe("11.15");
+	expect(missing({ amount: "0.30", credited: "0.10" })).toBe("0.20");
 });

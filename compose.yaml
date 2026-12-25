@@ -26,7 +26,7 @@ services:
       - data:/var/lib/postgresql
       - ./deploy/create-app-user.sh:/docker-entrypoint-initdb.d/create-app-user.sh:ro
     healthcheck:
-      test: pg_isready -U clawback_owner -d clawback
+      test: pg_isready -h 127.0.0.1 -U clawback_owner -d clawback # not over the socket, which is up too early
       interval: 3s
       retries: 20
 
@@ -42,7 +42,8 @@ services:
 
   web:
     <<: *app
-    ports: ["${PORT:-8000}:8000"]
+    # Only this computer can reach it. A proxy in front of it adds HTTPS and says who the visitor is.
+    ports: ["${BIND:-127.0.0.1}:${PORT:-8000}:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:

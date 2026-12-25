@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, take } from "../api";
-import { day, money } from "../format";
+import { day, missing, money } from "../format";
 import { Failed, Loading, Slip, useTitle } from "../parts/bits";
 import { Paper, tabFor } from "../parts/Paper";
 
@@ -71,8 +71,15 @@ export function SharedClaim() {
 				<div className="stack wide">
 					<header className="stack">
 						<h1>
-							{claim.business} asks for a credit of {money(claim.amount, claim.currency)}
+							{claim.business} asks for a credit of{" "}
+							{money(claim.status === "sent" ? missing(claim) : claim.amount, claim.currency)}
 						</h1>
+						{claim.status === "sent" && Number(claim.credited) > 0 && (
+							<p>
+								You have already credited {money(claim.credited, claim.currency)} of the{" "}
+								{money(claim.amount, claim.currency)} below.
+							</p>
+						)}
 						<p className="soft">
 							For your invoice {claim.number} of {day(claim.day)}, before tax. The lines are marked on the
 							photo.

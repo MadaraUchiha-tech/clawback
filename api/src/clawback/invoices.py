@@ -113,10 +113,8 @@ def correct(db: Db, invoice: UUID, version: int, data: InvoiceInput, actor: str)
     copies, questioned = _release_copies(db, invoice), _questioned_because_of(db, invoice)
     _replace_lines(db, invoice, supplier, data.lines)
     events.note(db, actor, "corrected" if row["status"] == "checked" else "confirmed", invoice)
-    for accepted in (invoice, *copies):
-        _accept(db, accepted)
-    for other in questioned:
-        recheck(db, other)
+    _accept(db, invoice)
+    _replace(db, invoice, copies, questioned)
 
 
 def _replace_lines(db: Db, invoice: UUID, supplier: UUID, lines: list[LineInput]) -> None:
@@ -233,14 +231,26 @@ def delete(db: Db, invoice: UUID, actor: str) -> None:
         raise Conflict("This credit note has already been counted towards a claim.")
     if db.execute(
         """SELECT 1 FROM problems p JOIN claims c ON c.invoice_id = p.invoice_id
-           WHERE p.kind = 'twice' AND p.state = 'claimed' AND p.detail->>'id' = %s::text AND c.status = 'sent'""",
+           WHERE p.kind = 'twice' AND p.state = 'claimed' AND p.detail->>'id' = %s::text
+             AND c.sent_at IS NOT NULL AND c.status <> 'closed'""",
         [invoice],
     ).fetchone():
         raise Conflict("You sent a claim that says these goods were already billed on this invoice. So it has to stay.")
     copies, questioned = _release_copies(db, invoice), _questioned_because_of(db, invoice)
     db.execute("DELETE FROM documents WHERE id = %s", [row["document_id"]])
     events.note(db, actor, "deleted", None, number=row["number"])
-    for copy in copies:  # the first of them takes its place
+    _replace(db, invoice, copies, questioned)
+
+
+def _replace(db: Db, invoice: UUID, copies: list[UUID], questioned: list[UUID]) -> None:
+    """An invoice is gone or says something else now. Its first copy takes its place, also in questions about others."""
+    if copies:
+        db.execute(
+            """UPDATE problems SET detail = detail || jsonb_build_object('id', %s::text)
+               WHERE kind = 'twice' AND detail->>'id' = %s::text""",
+            [copies[0], invoice],
+        )
+    for copy in copies:
         _accept(db, copy)
     for other in questioned:
         recheck(db, other)

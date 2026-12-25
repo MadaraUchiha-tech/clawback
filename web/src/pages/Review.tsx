@@ -86,7 +86,7 @@ export function Review(props: {
 	);
 	const invalid = incomplete || rows.length === 0 || typed(total) == null;
 	const unsure = invoice.lines.some((line) => line.doubts.length > 0);
-	const hasDiscounts = rows.some((row) => row.discount !== "");
+	const [hasDiscounts, showDiscounts] = useState(() => rows.some((row) => row.discount !== ""));
 
 	return (
 		<form
@@ -187,10 +187,15 @@ export function Review(props: {
 					))}
 				</tbody>
 			</table>
-			<p>
+			<p className="row" style={{ gap: "6px 22px" }}>
 				<button type="button" className="link" onClick={() => setRows((all) => [...all, emptyRow()])}>
 					Add a line that was missed
 				</button>
+				{!hasDiscounts && (
+					<button type="button" className="link" onClick={() => showDiscounts(true)}>
+						Add discounts
+					</button>
+				)}
 			</p>
 
 			<div className="fields">

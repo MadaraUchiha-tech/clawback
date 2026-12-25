@@ -11,7 +11,7 @@ from uuid import UUID
 
 from psycopg.errors import UniqueViolation
 
-from . import events, invoices
+from . import claims, events, invoices
 from .checking import plain
 from .db import Db
 from .errors import Conflict, Invalid, NotFound
@@ -42,7 +42,8 @@ def change(db: Db, supplier: UUID, name: str, email: str | None, claim_hours: in
         raise NotFound("This supplier doesn't exist.")
     db.execute(
         """UPDATE claims c SET deadline = claim_deadline(i.created_at, i.day, %s) FROM invoices i
-           WHERE i.id = c.invoice_id AND c.supplier_id = %s AND c.status = 'open'""",
+           WHERE i.id = c.invoice_id AND c.supplier_id = %s AND NOT """
+        + claims.FIXED,
         [claim_hours, supplier],
     )
     events.note(db, actor, "supplier", None, name=name)
@@ -73,7 +74,9 @@ def _recheck_since(db: Db, products: list[UUID], starts: date) -> int:
         """SELECT i.id FROM invoices i
            WHERE i.status = 'checked' AND coalesce(i.day, i.created_at::date) >= %s
              AND EXISTS (SELECT 1 FROM lines l WHERE l.invoice_id = i.id AND l.product_id = ANY(%s))
-             AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.invoice_id = i.id AND c.status <> 'open')
+             AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.invoice_id = i.id AND """
+        + claims.FIXED
+        + """)
            ORDER BY i.created_at""",
         [starts, products],
     ).fetchall()

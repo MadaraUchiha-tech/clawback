@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from conftest import Restaurant
 
-from clawback import chores, claims, invoices, queries
+from clawback import chores, claims, invoices, queries, suppliers
 from clawback.errors import Conflict, Invalid, NotFound
 from clawback.invoices import Arrived, InvoiceInput, LineInput
 
@@ -182,14 +182,42 @@ def test_after_a_correction_the_second_invoice_is_no_longer_the_same(restaurant:
     assert restaurant.claim(second) is None
 
 
-def test_the_proof_for_a_sent_claim_cannot_be_deleted(restaurant: Restaurant) -> None:
-    first, second = restaurant.add("HV-1"), restaurant.add("HV-2")
+def change_price(restaurant: Restaurant, invoice: UUID, price: str) -> None:
+    """A person corrects the price on the first line, and the sums with it."""
+    data = as_input(restaurant, invoice)
+    [line] = data.lines
+    line.price, line.total = D(price), (line.quantity or D(0)) * D(price)
+    data.goods = data.total = line.total
+    version: int = restaurant.one("SELECT version FROM invoices WHERE id = %s", invoice)["version"]  # type: ignore[assignment]
+    with restaurant.tenant() as db:
+        invoices.correct(db, invoice, version, data, "Asha")
+
+
+def test_a_copy_takes_the_place_of_its_original_in_questions(restaurant: Restaurant) -> None:
+    first, copy, second = restaurant.add("HV-1"), restaurant.add("HV-1"), restaurant.add("HV-2")
+    decide(restaurant, second, "twice", "claimed")
+    with restaurant.tenant() as db:
+        invoices.delete(db, first, "Asha")
+    twice = restaurant.one("SELECT invoice_id, state, detail->>'id' AS other FROM problems WHERE kind = 'twice'")
+    assert twice == {"invoice_id": second, "state": "claimed", "other": str(copy)}
+    assert restaurant.claim(second)
+
+
+@pytest.mark.parametrize("settled", [False, True])
+def test_the_proof_for_a_sent_claim_cannot_be_deleted(restaurant: Restaurant, settled: bool) -> None:
+    first, second = restaurant.add("HV-0001"), restaurant.add("HV-0002")
     decide(restaurant, second, "twice", "claimed")
     claim: UUID = restaurant.claim(second)["id"]  # type: ignore[index, assignment]
     with restaurant.tenant() as db:
         claims.send(db, claim, "https://x.test", "Asha")
         with pytest.raises(Conflict):
             invoices.delete(db, first, "Asha")
+    if settled:
+        credit(restaurant, "CN-1", "45.60", "for HV-0002")
+        with restaurant.tenant() as db, pytest.raises(Conflict):
+            invoices.delete(db, first, "Asha")
+        return
+    with restaurant.tenant() as db:
         claims.close(db, claim, "It was our mistake", "Asha")
         invoices.delete(db, first, "Asha")
 
@@ -385,13 +413,49 @@ def test_a_credit_note_from_the_driver(restaurant: Restaurant) -> None:
 
     count(restaurant, invoice, "3")  # 11.40 for the box and 3.00 for the price of the others
     assert (restaurant.claim(invoice)["amount"], claim_status(restaurant, claim)) == (D("14.40"), "open")  # type: ignore[index]
+    assert restaurant.one("SELECT sum(amount) AS used FROM credits WHERE note_id = %s", note)["used"] == D("11.40")
     with restaurant.tenant() as db:
-        assert queries.inbox(db)["totals"]["to_send"] == D("10.40")
+        assert queries.inbox(db)["totals"]["to_send"] == D("3.00")
     with restaurant.tenant() as db:
         subject, text = claims.send(db, claim, "https://x.test", "Asha")
-    assert "GBP 10.40" in subject
-    assert "You have already credited GBP 4.00. Please send us a credit note for the other GBP 10.40" in text
-    assert restaurant.one("SELECT sum(amount) AS used FROM credits WHERE note_id = %s", note)["used"] == D("4.00")
+    assert "GBP 3.00" in subject
+    assert "You have already credited GBP 11.40. Please send us a credit note for the other GBP 3.00" in text
+
+
+def test_an_agreed_price_also_counts_for_a_claim_that_was_settled_at_the_door(restaurant: Restaurant) -> None:
+    restaurant.add("HV-0")
+    invoice = restaurant.add("HV-5001", ("TOM025", "PLUM TOMATOES 6KG", "4", "11.40"))
+    credit(restaurant, "CN-1", "11.40", "Short delivery, invoice HV-5001")
+    count(restaurant, invoice, "3")
+    assert restaurant.claim(invoice)["status"] == "settled"  # type: ignore[index]
+    product: UUID = restaurant.one("SELECT product_id FROM lines WHERE invoice_id = %s", invoice)["product_id"]  # type: ignore[assignment]
+    with restaurant.tenant() as db:
+        suppliers.agree(db, product, D("10.40"), date(2026, 1, 1), "Asha")
+    claim = restaurant.claim(invoice)
+    assert claim
+    assert (claim["amount"], claim["status"]) == (D("14.40"), "open")
+
+
+def test_one_credit_note_for_a_sent_claim_and_an_open_one(restaurant: Restaurant) -> None:
+    """When the open claim changes, the credit of the other one stays where it is."""
+    [(sent, _)] = sent_claims(restaurant, "3.00")
+    other = restaurant.add("HV-6001", ("TOM025", "PLUM TOMATOES 6KG", "2", "12.40"))
+    credit(restaurant, "CN-1", "7.00", "HV-5001 HV-6001")
+    change_price(restaurant, other, "11.40")
+    given = {row["claim_id"]: row["amount"] for row in restaurant.all("SELECT claim_id, amount FROM credits")}
+    assert given == {sent: D("3.00"), restaurant.claim(other)["id"]: D("2.00")}  # type: ignore[index]
+    assert claim_status(restaurant, sent) == "settled"
+    change_price(restaurant, other, "12.40")
+    assert restaurant.claim(other)["status"] == "settled", "the note still has enough for all of it"  # type: ignore[index]
+
+
+def test_a_credit_note_for_an_invoice_that_comes_later(restaurant: Restaurant) -> None:
+    [(sent, _)] = sent_claims(restaurant, "3.00")
+    credit(restaurant, "CN-1", "5.00", "HV-5001 HV-6001")
+    other = restaurant.add("HV-6001", ("TOM025", "PLUM TOMATOES 6KG", "4", "11.40"))
+    assert (claim_status(restaurant, sent), restaurant.claim(other)["amount"]) == ("settled", D("4.00"))  # type: ignore[index]
+    with restaurant.tenant() as db:
+        assert queries.inbox(db)["totals"]["to_send"] == D("2.00"), "the note had 2.00 left"
 
 
 def test_a_credit_note_that_was_there_first(restaurant: Restaurant) -> None:
