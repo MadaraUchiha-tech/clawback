@@ -1,11 +1,11 @@
 """The sample restaurant: its papers are really read, and everything it shows is really worked out."""
 
 import json
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal as D
 from typing import Any
 
-import cv2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -43,13 +43,13 @@ def test_the_saved_reading_is_what_the_reader_reads(name: str) -> None:
 
 @pytest.mark.slow
 def test_a_lonely_digit_is_found_on_the_second_look() -> None:
-    """At this size, the reader doesn't see the 4 in front of BX when it looks at the whole page."""
+    """Which digits are missed on the whole page depends on the processor, so this takes them all away."""
     photo = words.open_image((demo.FOLDER / "hv-208515.jpg").read_bytes())
-    photo = cv2.resize(photo, None, fx=0.93, fy=0.93)  # type: ignore[assignment]
-    page = words.read_image(photo)
+    whole = words.read_image(photo)
+    page = replace(whole, words=tuple(word for word in whole.words if len(word.text) > 1))
     assert not invoice.read([page])[0].sure
     assert invoice.read_all([(page, photo)])[0].sure
-    assert words.read_image(photo) == page, "a second look doesn't change how the next page is read"
+    assert words.read_image(photo) == whole, "a second look doesn't change how the next page is read"
 
 
 def test_a_demo_starts_with_something_to_do(visitor: TestClient) -> None:

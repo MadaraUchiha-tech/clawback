@@ -163,15 +163,20 @@ def test_a_page_full_of_unclear_tax_lines_does_not_take_for_ever() -> None:
     assert not read([page(*HEAD, line, *totals("45.60", "45.60"), *taxes)]).sure
 
 
-@pytest.mark.parametrize(("second", "sure"), [("4", True), ("7", False), (None, False)])
-def test_a_missing_number_gets_a_second_look(monkeypatch: pytest.MonkeyPatch, second: str | None, sure: bool) -> None:
+@pytest.mark.parametrize(
+    ("second", "score", "quantity", "sure"),
+    [("4", 0.9, "4", True), ("7", 0.9, "7", False), ("4", 0.6, None, False), (None, 0, None, False)],
+)
+def test_a_missing_number_gets_a_second_look(
+    monkeypatch: pytest.MonkeyPatch, second: str | None, score: float, quantity: str | None, sure: bool
+) -> None:
     """What the second look finds still has to agree with the price and the total."""
     looked: list[Gap] = []
 
     def look(_: Image, gaps: Sequence[Gap]) -> list[Word]:
         looked.extend(gaps)
         found = [((x0, y0), (x1, y0), (x1, y1), (x0, y1)) for x0, y0, x1, y1 in gaps]
-        return [Word(second, 0.9, box) for box in found] if second else []
+        return [Word(second, score, box) for box in found] if second else []
 
     monkeypatch.setattr(invoice, "look_again", look)
     rows = [
@@ -183,7 +188,7 @@ def test_a_missing_number_gets_a_second_look(monkeypatch: pytest.MonkeyPatch, se
     [(left, top, right, bottom)] = looked
     assert left < 480 < right < 560, "only the empty place below Qty"
     assert (top, bottom) == (160, 178)
-    assert reading.lines[0].quantity == (D(second) if second else None)
+    assert reading.lines[0].quantity == (D(quantity) if quantity else None)
     assert reading.sure == sure
 
 

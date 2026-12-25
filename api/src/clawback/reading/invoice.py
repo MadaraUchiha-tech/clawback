@@ -99,9 +99,10 @@ def read_all(found: Sequence[tuple[Page, Image]]) -> tuple[Reading, list[int]]:
     pages = [page for page, _ in found]
     gaps: list[tuple[int, Gap]] = []
     reading, places = read(pages, gaps)
-    missed = [
-        look_again(image, [gap for on, gap in gaps[:MOST_GAPS] if on == at]) for at, (_, image) in enumerate(found)
-    ]
+    missed = []
+    for at, (_, image) in enumerate(found):
+        seen = look_again(image, [gap for on, gap in gaps[:MOST_GAPS] if on == at])
+        missed.append([word for word in seen if word.score >= SURE])  # a guess is worth less than an empty box
     if any(missed):
         pages = [replace(page, words=(*page.words, *more)) for page, more in zip(pages, missed, strict=True)]
         reading, places = read(pages)
