@@ -6,6 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from clawback import letters
 from clawback.checking import BilledLine, check, money, plain
 
 
@@ -106,3 +107,17 @@ def test_claims_leave_exactly_what_should_have_been_paid(
     left = total - sum(problem.amount for problem in check([one], None))
     assert abs(left - money(min(received, quantity) * min(after, agreed))) <= D("0.01")
     assert left >= 0
+
+
+@pytest.mark.parametrize(
+    ("billed", "received", "unit", "text"),
+    [
+        ("6.00", "5.00", "CS", "billed for 6 cases, but only 5 arrived in good condition"),
+        ("1.00", "0.00", "BX", "billed for 1 box, but nothing arrived in good condition"),
+        ("7.385", "7.00", "KG", "billed for 7.385 kg, but only 7 arrived in good condition"),
+        ("10.00", "9.00", "EA", "billed for 10, but only 9 arrived in good condition"),
+        ("20.00", "8.50", None, "billed for 20, but only 8.5 arrived in good condition"),
+    ],
+)
+def test_quantities_are_written_like_a_person_would(billed: str, received: str, unit: str | None, text: str) -> None:
+    assert letters.explain("short", {"billed": billed, "received": received}, unit) == text

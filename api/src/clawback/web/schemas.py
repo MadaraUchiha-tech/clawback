@@ -17,7 +17,7 @@ Quantity = Annotated[Decimal, Field(ge=0, le=9_999_999, max_digits=12, decimal_p
 Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
 Role = Literal["owner", "staff"]
 # x and y of four corners, clockwise from the top left, in pixels of the page
-Corners = tuple[float, float, float, float, float, float, float, float]
+Corners = Annotated[list[float], Field(min_length=8, max_length=8)]  # x and y, clockwise from the top left
 
 
 class In(BaseModel):

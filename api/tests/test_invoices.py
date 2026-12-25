@@ -216,7 +216,7 @@ def test_a_sent_claim_locks_its_invoice(restaurant: Restaurant) -> None:
     with restaurant.tenant() as db:
         subject, text = claims.send(db, claim["id"], "https://x.test", "Asha")  # type: ignore[arg-type]
     assert "GBP 2.00" in subject
-    assert "charged at 11.40 per bx, but 10.40 was agreed (GBP 2.00)" in text
+    assert "charged at 11.40 per box, but 10.40 was agreed (GBP 2.00)" in text
     assert "https://x.test/c/" in text
     line = restaurant.one("SELECT id FROM lines WHERE invoice_id = %s", invoice)["id"]
     for change in (

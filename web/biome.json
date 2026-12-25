@@ -1,0 +1,18 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"files": {
+		"includes": [
+			"**",
+			"!dist",
+			"!src/schema.d.ts",
+			"!openapi.json",
+			"!public",
+			"!test-results",
+			"!playwright-report"
+		]
+	},
+	"formatter": { "lineWidth": 110 },
+	"linter": {
+		"rules": { "preset": "recommended", "style": { "noDescendingSpecificity": "off" } }
+	}
+}

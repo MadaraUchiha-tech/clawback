@@ -1,0 +1,58 @@
+# Everything on one computer: docker compose up --build, then open http://localhost:8000
+# The passwords are for trying it out. Set your own in .env before other people can reach it.
+
+x-app: &app
+  build: .
+  image: clawback
+  restart: unless-stopped
+  environment: &settings
+    DATABASE_URL: postgresql://clawback_app:${APP_PASSWORD:-app}@db/clawback
+    ORIGIN: ${ORIGIN:-http://localhost:8000}
+    DEMO: ${DEMO:-1}
+    TRUST_PROXY: ${TRUST_PROXY:-0}
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: clawback_owner
+      POSTGRES_PASSWORD: ${OWNER_PASSWORD:-owner}
+      POSTGRES_DB: clawback
+      APP_PASSWORD: ${APP_PASSWORD:-app}
+    volumes:
+      - data:/var/lib/postgresql
+      - ./deploy/create-app-user.sh:/docker-entrypoint-initdb.d/create-app-user.sh:ro
+    healthcheck:
+      test: pg_isready -U clawback_owner -d clawback
+      interval: 3s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: python -m clawback migrate
+    restart: "no"
+    environment:
+      <<: *settings
+      ADMIN_DATABASE_URL: postgresql://clawback_owner:${OWNER_PASSWORD:-owner}@db/clawback
+    depends_on:
+      db: { condition: service_healthy }
+
+  web:
+    <<: *app
+    ports: ["${PORT:-8000}:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"
+      interval: 15s
+
+  worker:
+    <<: *app
+    command: python -m clawback worker
+    stop_grace_period: 60s # finishes the invoice it is reading
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  data:

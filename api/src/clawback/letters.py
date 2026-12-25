@@ -14,15 +14,44 @@ def day_text(day: date) -> str:
     return f"{day.day} {day:%B %Y}"
 
 
+_WORDS = {
+    "bg": "bag", "bt": "bottle", "bx": "box", "cs": "case", "ct": "carton", "dz": "dozen", "lt": "litre", "pk": "pack",
+    "pc": "piece", "sk": "sack", "tn": "tin",
+}  # fmt: skip
+
+
+def _word(unit: str | None) -> str:
+    """The abbreviations on invoices, in words. Others stay as they are printed."""
+    name = (unit or "").lower().rstrip(".")
+    return "each" if name == "ea" else _WORDS.get(name, name)
+
+
+def _per(unit: str | None) -> str:
+    name = _word(unit)
+    return f" {name}" if name == "each" else f" per {name}" if name else ""
+
+
+def _count(quantity: str, unit: str | None) -> str:
+    """6 cases, 1 box, 7.385 kg"""
+    number = f"{Decimal(quantity).normalize():f}"
+    name = _word(unit)
+    if name in ("", "each"):
+        return number
+    if name in _WORDS.values() and name != "dozen" and number != "1":
+        name += "es" if name.endswith("x") else "s"
+    return f"{number} {name}"
+
+
 def explain(kind: str, detail: dict[str, Any], unit: str | None) -> str:
-    each = f" per {unit.lower()}" if unit else ""
+    each = _per(unit)
     match kind:
         case "price":
             return f"charged at {detail['charged']}{each}, but {detail['known']} was agreed"
         case "rise":
             return f"charged at {detail['charged']}{each}, up from {detail['known']} without notice"
         case "short":
-            return f"billed for {detail['billed']}, but only {detail['received']} arrived in good condition"
+            arrived = f"only {_count(detail['received'], None)}" if Decimal(detail["received"]) else "nothing"
+            return f"billed for {_count(detail['billed'], unit)}, but {arrived} arrived in good condition"
         case "sum":
             return f"the line total is wrong: it should be {detail['should_be']}"
         case "charge":

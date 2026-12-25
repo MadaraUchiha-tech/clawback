@@ -45,8 +45,8 @@ def main() -> None:
     elif options.command == "serve":
         import uvicorn
 
-        website = Path(os.environ.get("WEBSITE", "website"))
-        app = create_app(settings, static=website if website.is_dir() else None)
+        website = os.environ.get("WEBSITE")
+        app = create_app(settings, static=Path(website) if website else None)
         uvicorn.run(
             app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8000")), log_config=None
         )
