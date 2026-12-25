@@ -88,6 +88,7 @@ def claim(
     day: date,
     problems: Sequence[tuple[str | None, str, Decimal]],
     amount: Decimal,
+    credited: Decimal,
     link: str | None,
     sender: str,
     basis: str,
@@ -97,12 +98,16 @@ def claim(
         f"{n}. {f'{product}: ' if product else ''}{text} ({currency} {plain(money)})"
         for n, (product, text, money) in enumerate(problems, 1)
     )
+    rest = f"{currency} {plain(amount - credited)}"
+    please = f"Please send us a credit note for {rest} before tax."
+    if credited:
+        please = f"You have already credited {currency} {plain(credited)}. {please.replace('for', 'for the other', 1)}"
     evidence = f"\n\nYou can see the marked invoice and answer here:\n{link}" if link else ""
     return (
-        f"Credit needed on invoice {number}: {currency} {plain(amount)}",
+        f"Credit needed on invoice {number}: {rest}",
         f"Hello,\n\nWe checked invoice {number} of {day_text(day)} against {basis} and found "
         f"{'a problem' if len(problems) == 1 else f'{len(problems)} problems'}:\n\n{listed}\n\n"
-        f"Please send us a credit note for {currency} {plain(amount)} before tax.{evidence}\n\n"
+        f"{please}{evidence}\n\n"
         f"Thank you,\n{sender}, {business}",
     )
 

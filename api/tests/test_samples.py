@@ -63,6 +63,17 @@ def test_demos_are_separate_and_disappear(visitor: TestClient, pool: Pool) -> No
         assert db.execute("SELECT 1 FROM users WHERE email LIKE 'demo-%'").fetchall() == []
 
 
+@pytest.mark.slow
+def test_a_picture_does_not_say_where_it_was_taken() -> None:
+    """Phones write that into their photos, and suppliers see the picture."""
+    photo = (demo.FOLDER / "gp-33254.jpg").read_bytes()
+    place = b"Exif\0\0 51.5072N 0.1276W"
+    tagged = photo[:2] + b"\xff\xe1" + (len(place) + 2).to_bytes(2, "big") + place + photo[2:]
+    _, _, [picture] = intake.read_file(tagged, "image/jpeg")
+    assert picture.jpeg[:3] == photo[:3]
+    assert b"51.5072N" not in picture.jpeg
+
+
 def test_no_demo_unless_it_is_switched_on(pool: Pool) -> None:
     client = TestClient(create_app(Settings("", origin=ORIGIN), pool), base_url=ORIGIN, headers={"origin": ORIGIN})
     assert client.post("/api/demo").status_code == 404

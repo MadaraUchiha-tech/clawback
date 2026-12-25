@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
-from psycopg.errors import DeadlockDetected
+from psycopg.errors import DataError, DeadlockDetected
 from psycopg_pool import PoolTimeout
 from starlette.concurrency import run_in_threadpool
 
@@ -107,6 +107,10 @@ def _add_error_handlers(app: FastAPI) -> None:
     async def deadlock(_: Request, __: DeadlockDetected) -> JSONResponse:
         return JSONResponse({"message": "Two changes got in each other's way. Please try again."}, 409)
 
+    @app.exception_handler(DataError)
+    async def unusable(_: Request, __: DataError) -> JSONResponse:
+        return JSONResponse({"message": "This contains something we can't save, such as an invisible character."}, 422)
+
     async def database_away(_: Request, error: Exception) -> JSONResponse:
         log.error("database unavailable", extra={"error": type(error).__name__})
         message = "The database can't be reached at the moment. Nothing was changed. Please try again."
@@ -130,22 +134,26 @@ def _guard(settings: Settings) -> Callable[[Request, Next], Awaitable[Response]]
             try:
                 response = await call_next(request)
             except Exception:
-                log.exception("request failed", extra={"request": identity, "path": request.url.path})
+                log.exception("request failed", extra={"request": identity, "route": _route(request)})
                 response = JSONResponse({"message": f"Something went wrong on our side. Reference: {identity}"}, 500)
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         if request.url.path.startswith(API):
             response.headers.setdefault("Cache-Control", "no-store")
         response.headers["X-Request-Id"] = identity
-        route = request.scope.get("route")
         log.info("request", extra={
             "request": identity, "method": request.method, "status": response.status_code,
-            "route": getattr(route, "path", None),  # the pattern, so that links and ids stay out of the logs
+            "route": _route(request),
             "ms": round((time.monotonic() - started) * 1000),
         })  # fmt: skip
         return response
 
     return guard
+
+
+def _route(request: Request) -> str | None:
+    """The pattern of the address and not the address, so that links and ids stay out of the logs."""
+    return getattr(request.scope.get("route"), "path", None)
 
 
 def _refuse(request: Request, settings: Settings) -> JSONResponse | None:

@@ -17,7 +17,7 @@ from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 
 from . import claims, events
-from .checking import NEEDS_AN_ANSWER, BilledLine, Problem, check
+from .checking import NEEDS_AN_ANSWER, BilledLine, Problem, check, subject
 from .db import Db, one
 from .errors import Conflict, Invalid, NotFound
 from .locking import day_of, lock, lock_supplier
@@ -110,11 +110,13 @@ def correct(db: Db, invoice: UUID, version: int, data: InvoiceInput, actor: str)
     ).fetchone()  # fmt: skip
     if not updated or not updated["supplier_id"]:
         raise NotFound("This supplier doesn't exist.")
-    copies = _release_copies(db, invoice)
+    copies, questioned = _release_copies(db, invoice), _questioned_because_of(db, invoice)
     _replace_lines(db, invoice, supplier, data.lines)
     events.note(db, actor, "corrected" if row["status"] == "checked" else "confirmed", invoice)
     for accepted in (invoice, *copies):
         _accept(db, accepted)
+    for other in questioned:
+        recheck(db, other)
 
 
 def _replace_lines(db: Db, invoice: UUID, supplier: UUID, lines: list[LineInput]) -> None:
@@ -229,11 +231,25 @@ def delete(db: Db, invoice: UUID, actor: str) -> None:
     _must_be_open(db, invoice)
     if db.execute("SELECT 1 FROM credits WHERE note_id = %s", [invoice]).fetchone():
         raise Conflict("This credit note has already been counted towards a claim.")
-    copies = _release_copies(db, invoice)
+    if db.execute(
+        """SELECT 1 FROM problems p JOIN claims c ON c.invoice_id = p.invoice_id
+           WHERE p.kind = 'twice' AND p.state = 'claimed' AND p.detail->>'id' = %s::text AND c.status = 'sent'""",
+        [invoice],
+    ).fetchone():
+        raise Conflict("You sent a claim that says these goods were already billed on this invoice. So it has to stay.")
+    copies, questioned = _release_copies(db, invoice), _questioned_because_of(db, invoice)
     db.execute("DELETE FROM documents WHERE id = %s", [row["document_id"]])
     events.note(db, actor, "deleted", None, number=row["number"])
     for copy in copies:  # the first of them takes its place
         _accept(db, copy)
+    for other in questioned:
+        recheck(db, other)
+
+
+def _questioned_because_of(db: Db, invoice: UUID) -> list[UUID]:
+    """Invoices that seem to charge for the same delivery as this one. They depend on what this one says."""
+    rows = db.execute("SELECT invoice_id FROM problems WHERE kind = 'twice' AND detail->>'id' = %s::text", [invoice])
+    return [row["invoice_id"] for row in rows]
 
 
 def _release_copies(db: Db, invoice: UUID) -> list[UUID]:
@@ -245,8 +261,7 @@ def _release_copies(db: Db, invoice: UUID) -> list[UUID]:
 
 
 def _must_be_open(db: Db, invoice: UUID) -> None:
-    row = db.execute("SELECT status FROM claims WHERE invoice_id = %s", [invoice]).fetchone()
-    if row and row["status"] != "open":
+    if claims.is_fixed(db, invoice):
         raise Conflict("The claim for this invoice has been sent, so it can't change any more.")
 
 
@@ -328,18 +343,21 @@ def remember_key(db: Db, supplier: UUID, key: str, product: UUID) -> None:
 def recheck(db: Db, invoice: UUID) -> None:
     """Works out what is wrong with an invoice, from the start. Doing it twice changes nothing."""
     row = lock(db, invoice)
-    claim = db.execute("SELECT status, amount FROM claims WHERE invoice_id = %s", [invoice]).fetchone()
-    if claim and claim["status"] != "open":
+    if claims.is_fixed(db, invoice):
         return
     problems = _find_problems(db, row) if row["status"] == "checked" and not row["is_credit"] else []
 
-    earlier = db.execute("SELECT line_id, kind, amount, state FROM problems WHERE invoice_id = %s", [invoice])
-    answers = {(old["line_id"], old["kind"], old["amount"]): old["state"] for old in earlier}
+    earlier = db.execute("SELECT line_id, kind, amount, detail, state FROM problems WHERE invoice_id = %s", [invoice])
+    answers = {
+        (old["line_id"], old["kind"], *subject(old["kind"], old["amount"], old["detail"])): old["state"]
+        for old in earlier
+    }
     db.execute("DELETE FROM problems WHERE invoice_id = %s", [invoice])
     claimed: dict[str, Decimal] = {}
     for problem in problems:
         default = "asking" if problem.kind in NEEDS_AN_ANSWER else "claimed"
-        state = answers.get((problem.line, problem.kind, problem.amount), default)
+        about = subject(problem.kind, problem.amount, problem.detail)
+        state = answers.get((problem.line, problem.kind, *about), default)
         db.execute(
             """INSERT INTO problems (business_id, invoice_id, line_id, kind, amount, detail, state)
                VALUES (current_setting('app.business')::uuid, %s, %s, %s, %s, %s, %s)""",
@@ -359,6 +377,7 @@ def recheck(db: Db, invoice: UUID) -> None:
                SET amount = excluded.amount, supplier_id = excluded.supplier_id, deadline = excluded.deadline""",
             [amount, invoice],
         )
+        claims.recount(db, invoice)
     else:
         db.execute("DELETE FROM claims WHERE invoice_id = %s", [invoice])
 
@@ -439,6 +458,9 @@ def add_supplier(db: Db, name: str) -> UUID:
     name = name.strip()
     if not name:
         raise Invalid("Who is this invoice from?")
+    # A supplier that exists is only looked up. Changing the row would lock it, maybe before one that has to be first.
+    if known := db.execute("SELECT id FROM suppliers WHERE lower(name) = lower(%s)", [name]).fetchone():
+        return UUID(str(known["id"]))
     row = one(
         db,
         """INSERT INTO suppliers (business_id, name) VALUES (current_setting('app.business')::uuid, %s)

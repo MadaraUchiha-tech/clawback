@@ -80,8 +80,8 @@ def shared_claim(token: str, request: Request, app: AppState) -> Any:
 def shared_picture(token: str, number: int, app: AppState) -> Response:
     business, claim = claims.open_link(app.pool, token)
     with tenant(app.pool, business) as db:
-        content, kind = queries.picture(db, queries.shared_claim(db, claim)["document_id"], number)
-    return Response(content, media_type=kind, headers=PICTURE_HEADERS)
+        content = queries.picture(db, queries.shared_claim(db, claim)["document_id"], number)
+    return Response(content, media_type="image/jpeg", headers=PICTURE_HEADERS)
 
 
 @shared.get("/shared/{token}/photos/{line}", response_class=Response)

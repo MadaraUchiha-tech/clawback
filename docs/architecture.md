@@ -107,14 +107,19 @@ only in Python:
 | What can go wrong | What prevents it |
 | --- | --- |
 | Two workers take the same file | `FOR UPDATE SKIP LOCKED`, and a lease with its own id |
-| A worker dies while reading | The lease ends after four minutes and another worker takes over. After three tries the file is marked as unreadable |
+| A worker dies while reading | The lease ends after two minutes and another worker takes over. After three tries the file is marked as unreadable |
+| A long PDF takes longer than the lease | The worker renews it while it reads, for up to a quarter of an hour |
 | A worker that was thought dead comes back | It no longer holds the lease, so its result is thrown away |
 | The same photo is sent twice | One document per file content and business |
 | The same paper is photographed twice | Same supplier, number and total: saved as a copy, never as double billing |
 | Two people correct one invoice | Each change names the version it is based on. The second gets a message instead of overwriting |
 | Two invoices of one supplier arrive together | The supplier is locked first, then the invoice, always in this order |
+| Somebody lets a price go, then counts a missing box | Decisions belong to what they were about (the two prices), not to the amount, so they stay |
+| The first of two equal invoices is deleted or corrected | The second is checked again. If its claim was sent, the first can't be deleted, because it's the proof |
+| The driver writes a credit note at the door, before there is a claim | It counts as soon as there is one, if it names the invoice. The letter asks for the rest |
 | A claim changes after it was sent | Sending locks the numbers. The letter, the supplier's page and the claim always say the same |
 | A letter never left the mailbox | The claim can be taken back until the supplier has opened it. The old link stops working |
+| A removed owner kept an invitation for themselves | Their open invitations end with their access. Owners can see and cancel all others |
 | Two workers send the same reminder | The claims stay locked until the email is out, and the other worker skips them |
 
 ## Security
@@ -130,7 +135,8 @@ only in Python:
   row-level security.
 - Invoices are read on the server itself and sent to nobody. The runtime under the reader reports its use to its maker by default,
   so Clawback switches that off before it loads.
-- Uploads are recognised by their content, limited in bytes, pixels and pages, and always decoded before anyone sees them.
+- Uploads are recognised by their content and limited in bytes, pixels and pages. People only see pictures that Clawback made
+  from them, so a supplier doesn't learn where a photo was taken.
 - Sign-ins, registrations, demos, uploads, invitations and answers have limits that all servers share.
 - Logs contain the pattern of an address, never the address itself, so no link or name ends up in them.
 
@@ -145,8 +151,8 @@ business has a clock (`businesses.clock`, usually zero), and `business_now()` in
 ## Email
 
 Optional, with `SMTP_URL`. Clawback writes only to its own users: a link for a forgotten password, and one reminder when a claim has
-less than fourteen hours left. The worker sends reminders inside the transaction that marks them. If the mail server is down, the
-next round tries again.
+less than fourteen hours left. The worker sends reminders inside the transaction that marks them. If none of a restaurant's owners
+could be reached, the next round tries again. The log says that an email failed, but not to which address.
 
 ## Growing
 

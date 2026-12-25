@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import smtplib
 from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID
@@ -15,6 +16,10 @@ from .mail import Send
 
 log = logging.getLogger("clawback.chores")
 SOON = timedelta(hours=14)  # covers a night, even with suppliers that only give a day
+
+
+class NobodyReached(Exception):
+    """The mail server is probably down. Then the claims have to stay as they were."""
 
 
 def tidy(pool: Pool) -> None:
@@ -46,17 +51,21 @@ def remind(pool: Pool, send: Send, origin: str) -> int:
     for row in active:
         try:
             reminded += _remind_one(pool, send, origin, row["business_id"])
-        except Exception:  # one bad address must not keep the others from hearing about their claims
+        except NobodyReached:
+            continue
+        except Exception:  # whatever is wrong with one business, the others still hear about their claims
             log.exception("reminder failed", extra={"business": str(row["business_id"])})
     return reminded
 
 
 def _remind_one(pool: Pool, send: Send, origin: str, business: UUID) -> bool:
-    # The rows stay locked until the email is out. If the mail server fails, the next round tries again. If this process
+    # The rows stay locked until the email is out. If it reaches nobody, the next round tries again. If this process
     # dies right after sending, the email comes twice, which is better than not at all.
     with tenant(pool, business) as db:
         claims = db.execute(
-            """SELECT c.id, c.amount, i.number, s.name AS supplier, b.currency,
+            """SELECT c.id, i.number,
+                      c.amount - coalesce((SELECT sum(amount) FROM credits WHERE claim_id = c.id), 0) AS amount,
+                      s.name AS supplier, b.currency,
                       extract(epoch FROM c.deadline - now()) / 3600 AS hours
                FROM claims c JOIN invoices i ON i.id = c.invoice_id JOIN suppliers s ON s.id = c.supplier_id
                JOIN businesses b ON b.id = c.business_id
@@ -72,8 +81,15 @@ def _remind_one(pool: Pool, send: Send, origin: str, business: UUID) -> bool:
                WHERE m.business_id = %s AND m.role = 'owner' AND m.reminders""",
             [business],
         ).fetchall()
+        reached = 0
         for person in people:
-            send(person["email"], *_letter(claims, person["name"], origin))
+            try:
+                send(person["email"], *_letter(claims, person["name"], origin))
+                reached += 1
+            except (OSError, smtplib.SMTPException) as error:  # without its text, because that contains the address
+                log.error("reminder not sent", extra={"business": str(business), "error": type(error).__name__})
+        if people and not reached:
+            raise NobodyReached
         return bool(people)
 
 

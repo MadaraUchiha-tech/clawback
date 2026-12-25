@@ -125,6 +125,12 @@ def remove_member(db: Db, business: UUID, user: UUID, by: UUID) -> str:
     if not row:
         raise NotFound("This person isn't on your team.")
     db.execute("DELETE FROM sessions WHERE user_id = %s AND business_id = %s", [user, business])
+    # Or they could come back with an invitation that they made for themselves.
+    db.execute("DELETE FROM invites WHERE created_by = %s AND business_id = %s", [user, business])
+    # Without this, they could never be invited again, because their address would be taken.
+    db.execute(
+        "DELETE FROM users WHERE id = %s AND NOT EXISTS (SELECT 1 FROM members WHERE user_id = %s)", [user, user]
+    )
     return str(row["name"])
 
 
@@ -158,11 +164,32 @@ def sign_out(pool: Pool, token: str) -> None:
         db.execute("DELETE FROM sessions WHERE token_hash = %s", [_digest(token)])
 
 
-def invite(pool: Pool, business: UUID, role: Role) -> str:
+def invite(db: Db, business: UUID, role: Role, by: UUID) -> str:
     token = secrets.token_urlsafe(24)
-    with pool.connection() as db:
-        db.execute("INSERT INTO invites VALUES (%s, %s, %s, now() + %s)", [_digest(token), business, role, INVITE])
+    # The lock makes this wait for somebody who is removing this owner right now.
+    made = db.execute(
+        """INSERT INTO invites (token_hash, business_id, created_by, role, expires_at)
+           SELECT %s, business_id, user_id, %s, now() + %s FROM members
+           WHERE business_id = %s AND user_id = %s AND role = 'owner' FOR KEY SHARE""",
+        [_digest(token), role, INVITE, business, by],
+    )
+    if made.rowcount != 1:
+        raise NotAllowed("Only an owner can do this.")
     return token
+
+
+def invites(db: Db, business: UUID) -> list[DictRow]:
+    """The ones that still work, without their links, because we only know a hash of them."""
+    return db.execute(
+        """SELECT i.id, i.role, i.expires_at, u.name AS created_by FROM invites i JOIN users u ON u.id = i.created_by
+           WHERE i.business_id = %s AND i.expires_at > now() ORDER BY i.expires_at DESC""",
+        [business],
+    ).fetchall()
+
+
+def cancel_invite(db: Db, business: UUID, identity: UUID) -> None:
+    if db.execute("DELETE FROM invites WHERE id = %s AND business_id = %s", [identity, business]).rowcount != 1:
+        raise NotFound("This invitation has been used or is too old.")
 
 
 def invited_to(pool: Pool, token: str) -> str:
@@ -214,8 +241,8 @@ def forgot_password(pool: Pool, send: Send, origin: str, email: str) -> None:
     )
     try:
         send(user["email"], "Choose a new password", text)
-    except (OSError, smtplib.SMTPException):
-        log.exception("password link not sent")
+    except (OSError, smtplib.SMTPException) as error:  # without its text, because that contains the address
+        log.error("password link not sent", extra={"error": type(error).__name__})
 
 
 def choose_password(pool: Pool, token: str, password: str) -> str:
@@ -233,8 +260,8 @@ def choose_password(pool: Pool, token: str, password: str) -> str:
         member = db.execute(
             "SELECT business_id FROM members WHERE user_id = %s ORDER BY role LIMIT 1", [user]
         ).fetchone()
-        if not member:
-            raise NotSignedIn("Your password is changed, but you aren't on a team any more.")
+        if not member:  # removed from their team at this very moment
+            raise NotFound("This link has been used or is too old. Ask for a new one.")
         return start_session(db, user, member["business_id"])
 
 

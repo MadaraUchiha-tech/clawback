@@ -10,7 +10,7 @@
  "text": "Greenmarket Produce Co Invoice INVOICE no. 33120\nStand 14, New Wholesale Market Date 10 Dec 2026\nFresh every morning since 1987 Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nProduct Qty Unit Price Amount\nRed onions net 1okg 3 BAG 6.35 19.05\nCoriander bunch 12 EA 0.85 10.20\nLemons 113ct 2 BX 18.20 36.40\nVine tomatoes 5kg 4 BX 9.80 39.20\nGoods 104.85\nVAT 0.00\nTOTAL GBP 104.85\nPlease check your goods on arrival. Claims within 2 days.",
  "lines": [
   {
-   "description": "Red onions net 1okg",
+   "description": "Red onions net 10kg",
    "code": null,
    "quantity": "3",
    "unit": "BAG",

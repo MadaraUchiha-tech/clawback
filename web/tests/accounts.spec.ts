@@ -35,6 +35,15 @@ test("an owner and an invited colleague", async ({ page, browser }) => {
 	await late.goto(link);
 	await expect(late.getByRole("heading", { name: "This invitation doesn't work" })).toBeVisible();
 
+	// A link that ended up in the wrong hands
+	await page.getByRole("button", { name: "Create invite link" }).click();
+	const lost = await page.getByLabel(/Send them this link/).inputValue();
+	await page.getByRole("button", { name: "Cancel this link" }).click();
+	await expect(page.getByText("Links that nobody has used yet")).toHaveCount(0);
+	await expect(page.getByLabel(/Send them this link/)).toHaveCount(0);
+	await late.goto(lost);
+	await expect(late.getByRole("heading", { name: "This invitation doesn't work" })).toBeVisible();
+
 	// Ben leaves. That ends the session on Ben's phone too.
 	await page.getByRole("button", { name: "Remove Ben" }).click();
 	await page.getByRole("button", { name: "Yes, remove Ben" }).click();

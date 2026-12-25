@@ -147,6 +147,19 @@ def test_numbers_inside_names() -> None:
     assert [mend(name) for name in names] == list(names.values())
 
 
+def test_a_tax_number_is_not_an_amount_of_tax() -> None:
+    line = ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"]
+    for label, number_ in (("VAT No", "12345678901"), ("VAT Reg. No.", "12345678"), ("Tax invoice", "40117")):
+        reading = read([page(*HEAD, line, *totals("45.60", "45.60"), ["", "", "", "", label, number_])])
+        assert (reading.tax, reading.total, reading.sure) == (None, D("45.60"), True), label
+
+
+def test_a_page_full_of_unclear_tax_lines_does_not_take_for_ever() -> None:
+    line = ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"]
+    taxes = [["", "", "", "", "VAT", "$51.00"[1:]] for _ in range(40)]
+    assert not read([page(*HEAD, line, *totals("45.60", "45.60"), *taxes)]).sure
+
+
 def test_a_credit_note() -> None:
     assert read([page(["Fresco Imports"], ["CREDIT NOTE"], ["Credit note no: CN-778"])]).is_credit
 
@@ -166,6 +179,7 @@ def test_nothing_on_the_page() -> None:
         ("(4.50)", "-4.50"),
         ("1l.40", "11.40"),
         ("12.5O", "12.50"),
+        ("12345678901", None),
         ("6KG", None),
         ("80/20", None),
         ("TOM025", None),

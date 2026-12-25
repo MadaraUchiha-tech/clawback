@@ -68,6 +68,13 @@ class InviteLink(BaseModel):
     link: str
 
 
+class Invitation(BaseModel):
+    id: UUID
+    role: Role
+    created_by: str
+    expires_at: datetime
+
+
 class InvitedTo(BaseModel):
     business: str
 

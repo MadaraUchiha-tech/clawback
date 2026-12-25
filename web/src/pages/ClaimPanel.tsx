@@ -7,6 +7,9 @@ import { Dialog, Failed, Loading, Slip } from "../parts/bits";
 import { useSupplierPage } from "../parts/Guide";
 import { useAction, useCurrency, useDecision, useIsOwner, useMe } from "../parts/hooks";
 
+/** Once a claim has been sent, what it says can't change any more. */
+export const isFixed = (claim: Claim) => claim.sent_at != null || claim.status === "closed";
+
 export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim }) {
 	const currency = useCurrency();
 	const owner = useIsOwner();
@@ -20,19 +23,26 @@ export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim 
 	const open = Number(claim.amount) - Number(claim.credited);
 	const left = timeLeft(claim.deadline);
 	const settled = claim.status === "settled";
+	const some = Number(claim.credited) > 0;
 
 	const words = {
 		open: (
 			<>
 				<strong>Ready to claim from {claim.supplier}</strong>
 				<p className={left.urgency === "calm" ? "soft" : "soon"}>{left.text}</p>
+				{some && (
+					<>
+						<p>You already have a part of the {money(claim.amount, currency)} back:</p>
+						<Credits invoice={invoice} />
+					</>
+				)}
 			</>
 		),
 		sent: (
 			<>
 				<strong>Claim sent {claim.sent_at && daysAgo(claim.sent_at)}</strong>
 				<p className="soft">
-					{Number(claim.credited) > 0 && `${money(claim.credited, currency)} of it has come back. `}
+					{some && `${money(claim.credited, currency)} of it has come back. `}
 					{claim.answer === "accepted"
 						? `${claim.supplier} accepted it.`
 						: claim.answer === "disputed"
@@ -55,13 +65,13 @@ export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim 
 				<strong>You stopped claiming this</strong>
 				<p className="soft">
 					{claim.closed_reason}
-					{Number(claim.credited) > 0 && `. ${money(claim.credited, currency)} had come back`}
+					{some && `. ${money(claim.credited, currency)} had come back`}
 				</p>
 			</>
 		),
 	}[claim.status];
 
-	const unseen = !claim.opened_at && !claim.answer && Number(claim.credited) === 0;
+	const unseen = !claim.opened_at && !claim.answer;
 	const actions = !owner ? undefined : claim.status === "open" ? (
 		<button type="button" className="button main" onClick={() => setWriting(true)}>
 			Send the claim
@@ -86,12 +96,15 @@ export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim 
 		<section>
 			<Slip
 				colour={settled ? "green" : claim.status === "closed" ? "white" : "pink"}
-				stub={money(claim.status === "sent" ? String(open) : claim.amount, currency)}
+				stub={money(
+					claim.status === "sent" || claim.status === "open" ? String(open) : claim.amount,
+					currency,
+				)}
 				actions={actions}
 				items={invoice.problems
 					.filter((problem) => problem.state === "claimed")
 					.map((problem) => (
-						<Claimed key={problem.id} problem={problem} invoice={invoice} locked={claim.status !== "open"} />
+						<Claimed key={problem.id} problem={problem} invoice={invoice} locked={isFixed(claim)} />
 					))}
 			>
 				{words}

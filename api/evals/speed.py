@@ -32,7 +32,7 @@ INSERT INTO documents (business_id, sha256, media_type, content, created_at)
   SELECT id, sha256((id::text || n)::bytea), 'image/jpeg', '', now() - n * interval '4 hours'
   FROM businesses, generate_series(1, %(invoices)s) n;
 INSERT INTO jobs (document_id, business_id, status) SELECT id, business_id, 'done' FROM documents;
-INSERT INTO pages (business_id, document_id, number, width, height) SELECT business_id, id, 0, 900, 1200 FROM documents;
+INSERT INTO pages (business_id, document_id, number, width, height, jpeg) SELECT business_id, id, 0, 900, 1200, '' FROM documents;
 INSERT INTO invoices (business_id, document_id, supplier_id, supplier_text, number, day, goods, tax, total, status,
                       is_credit, created_at)
   SELECT d.business_id, d.id, s.id, s.name, 'INV-' || d.n, d.created_at::date, 100, 0, 100, 'checked', false, d.created_at

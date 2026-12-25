@@ -6,6 +6,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+TOO_LARGE = Decimal(10**8)  # that isn't an amount but a barcode, an account or a tax number
 _LOOKALIKES = str.maketrans({"O": "0", "o": "0", "l": "1", "I": "1", "|": "1", "S": "5", "B": "8"})
 _NUMBER = re.compile(r"^[-(]?[£€$₹]?-?(\d{1,3}(?:[,. ]\d{3})+|\d+)?([.,]\d{1,4})?\)?-?(?:CR)?$")
 _MEASURES = r"(?:kg|g|ml|cl|ltr|l|ct|cm)"
@@ -34,6 +35,8 @@ def number(text: str) -> Decimal | None:
         repeated = separators > 1 and after == 3 and len(set(re.findall(r"[.,]", body))) == 1
         body = whole + body[last + 1 :] if thousands or repeated else f"{whole or '0'}.{body[last + 1 :]}"
     value = Decimal(body)
+    if value >= TOO_LARGE:
+        return None
     return -value if negative else value
 
 

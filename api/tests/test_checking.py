@@ -50,6 +50,13 @@ def test_nothing_arrived(received: str) -> None:
     assert found(line("6", "12", agreed="10", received=received)) == {"short": D("72.00")}
 
 
+@pytest.mark.parametrize(("received", "claimed"), [("0", "15.00"), ("5", "7.50"), ("10", None)])
+def test_nobody_claims_more_than_was_billed(received: str, claimed: str | None) -> None:
+    """The line says 10 at 2.00, but only 15.00 was charged for it."""
+    expected = {"short": D(claimed)} if claimed else {}
+    assert found(line("10", "2.00", "15.00", agreed="2.00", received=received)) == expected
+
+
 def test_more_arrived_than_billed() -> None:
     assert found(line("6", "12", agreed="12", received="7")) == {}
 
@@ -96,13 +103,15 @@ prices = st.decimals("0.01", "500", places=2)
 amounts = st.decimals("0.001", "200", places=3)
 
 
-@given(amounts, prices, prices, amounts, st.sampled_from([0, 5, 10]), st.decimals("0", "20", places=2))
+@given(amounts, prices, prices, amounts, st.sampled_from([0, 5, 10]), st.decimals("-20", "20", places=2))
 def test_claims_leave_exactly_what_should_have_been_paid(
-    quantity: D, price: D, agreed: D, received: D, discount: int, too_much: D
+    quantity: D, price: D, agreed: D, received: D, discount: int, difference: D
 ) -> None:
     """Whatever goes wrong at the same time, the claims take off all of the excess, and not a cent more."""
     after = price * (1 - D(discount) / 100)
-    total = money(quantity * after) + too_much
+    total = max(money(quantity * after) + difference, D("0.01"))
+    if total < money(quantity * after):  # the supplier charged less than the line says
+        after = total / quantity
     one = BilledLine(uuid4(), quantity, price, total, discount=D(discount), received=received, agreed=agreed)
     left = total - sum(problem.amount for problem in check([one], None))
     assert abs(left - money(min(received, quantity) * min(after, agreed))) <= D("0.01")

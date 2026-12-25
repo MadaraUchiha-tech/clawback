@@ -12,19 +12,21 @@ from uuid import UUID
 from psycopg.rows import DictRow
 
 from .db import Db
-from .errors import NotFound
+from .errors import Conflict, NotFound
 
 
 def lock(db: Db, invoice: UUID, also_supplier: UUID | None = None) -> DictRow:
     """Locks the supplier first, then the invoice. Always in this order, so that nobody waits in a circle."""
-    db.execute(
-        """SELECT 1 FROM suppliers WHERE id IN ((SELECT supplier_id FROM invoices WHERE id = %s), %s)
+    locked = db.execute(
+        """SELECT id FROM suppliers WHERE id IN ((SELECT supplier_id FROM invoices WHERE id = %s), %s)
            ORDER BY id FOR NO KEY UPDATE""",
         [invoice, also_supplier],
-    )
+    ).fetchall()
     row = db.execute("SELECT * FROM invoices WHERE id = %s FOR NO KEY UPDATE", [invoice]).fetchone()
     if not row:
         raise NotFound("This invoice doesn't exist.")
+    if row["supplier_id"] and row["supplier_id"] not in {supplier["id"] for supplier in locked}:
+        raise Conflict("Someone else changed this invoice in the meantime. Please try again.")
     return row
 
 

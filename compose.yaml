@@ -53,6 +53,7 @@ services:
     <<: *app
     command: python -m clawback worker
     stop_grace_period: 60s # finishes the invoice it is reading
+    mem_limit: 2g # a PDF can unpack to any size. This stops the worker, and after three times the file is given up.
     depends_on:
       migrate: { condition: service_completed_successfully }
 

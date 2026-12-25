@@ -228,7 +228,7 @@ def test_uploading(owner: Person, pool: Pool) -> None:
     def reader(data: bytes, kind: str) -> tuple[Reading, list[int], list[Picture]]:
         line = Line("TOMATOES", "TOM025", D(1), "BX", D(5), None, D(5), (0, 0, 9, 0, 9, 9, 0, 9), [])
         reading = Reading("Harbour & Vale", "HV-9", date(2026, 12, 14), lines=[line], goods=D(5), total=D(5))
-        return reading, [0], [Picture(10, 20, None)]
+        return reading, [0], [Picture(10, 20, JPEG)]
 
     first = client.post("/api/documents", files={"file": ("x.html", JPEG + b"photo", "text/html")})
     assert first.status_code == 202
@@ -242,7 +242,7 @@ def test_uploading(owner: Person, pool: Pool) -> None:
     done = client.get(f"/api/documents/{document['id']}").json()
     assert (done["status"], done["invoice_status"]) == ("done", "checked")
     picture = client.get(f"/api/documents/{document['id']}/pages/0")
-    assert (picture.content, picture.headers["content-type"]) == (JPEG + b"photo", "image/jpeg")
+    assert (picture.content, picture.headers["content-type"]) == (JPEG, "image/jpeg"), "never the uploaded file"
     assert picture.headers["x-content-type-options"] == "nosniff"
     assert client.get(f"/api/documents/{document['id']}/pages/1").status_code == 404
     assert client.post("/api/documents", files={"file": ("x.jpg", b"<script>")}).status_code == 422
@@ -288,12 +288,47 @@ def test_proof_for_the_supplier(owner: Person, new_client: Callable[[], TestClie
     assert supplier.get(address).status_code == 401
 
 
+def invited(boss: TestClient, role: str = "staff") -> str:
+    """The address where an invitation is accepted."""
+    return str(boss.post("/api/invites", json={"role": role}).json()["link"]).replace("/join/", "/api/invites/")
+
+
+def joining(name: str) -> dict[str, str]:
+    return {"email": f"{secrets.token_hex(6)}@example.com", "password": "correct horse", "name": name}
+
+
+def test_a_removed_owner_cannot_come_back(owner: Person, new_client: Callable[[], TestClient]) -> None:
+    boss, _ = owner
+    other = new_client()
+    assert other.post(invited(boss, "owner"), json=joining("Mo")).status_code == 204
+    spare, mine = invited(other, "owner"), invited(boss)
+    [user] = [one["id"] for one in boss.get("/api/team").json() if one["name"] == "Mo"]
+    assert boss.delete(f"/api/team/{user}").status_code == 204
+    assert new_client().post(spare, json=joining("Mo again")).status_code == 404
+    assert new_client().post(mine, json=joining("Ben")).status_code == 204, "the others' invitations still work"
+
+
+def test_invitations_can_be_cancelled(new_owner: Callable[[], Person], new_client: Callable[[], TestClient]) -> None:
+    (boss, _), (stranger, _) = new_owner(), new_owner()
+    link = invited(boss)
+    [invitation] = boss.get("/api/invites").json()
+    assert (invitation["role"], invitation["created_by"]) == ("staff", "Asha")
+    assert stranger.get("/api/invites").json() == []
+    assert stranger.delete(f"/api/invites/{invitation['id']}").status_code == 404
+    assert boss.delete(f"/api/invites/{invitation['id']}").status_code == 204
+    assert (new_client().post(link, json=joining("Ben")).status_code, boss.get("/api/invites").json()) == (404, [])
+
+
+def test_characters_that_cannot_be_saved(owner: Person) -> None:
+    client, _ = owner
+    assert client.post("/api/suppliers", json={"name": "Har\u0000bour"}).status_code == 422
+    assert client.get("/api/invoices", params={"search": "\0"}).status_code == 422
+
+
 def test_a_team_member_who_leaves(owner: Person, new_client: Callable[[], TestClient]) -> None:
     boss, _ = owner
-    link = boss.post("/api/invites", json={"role": "staff"}).json()["link"]
-    staff = new_client()
-    person = {"email": f"{secrets.token_hex(6)}@example.com", "password": "correct horse", "name": "Ben"}
-    staff.post(link.replace("/join/", "/api/invites/"), json=person)
+    staff, person = new_client(), joining("Ben")
+    staff.post(invited(boss), json=person)
     team = {one["name"]: one for one in boss.get("/api/team").json()}
     assert (team["Asha"]["is_you"], team["Ben"]["role"]) == (True, "staff")
     assert staff.delete(f"/api/team/{team['Asha']['id']}").status_code == 403
@@ -301,6 +336,7 @@ def test_a_team_member_who_leaves(owner: Person, new_client: Callable[[], TestCl
     assert boss.delete(f"/api/team/{team['Ben']['id']}").status_code == 204
     assert staff.get("/api/inbox").status_code == 401
     assert staff.post("/api/session", json={"email": person["email"], "password": "correct horse"}).status_code == 401
+    assert staff.post(invited(boss), json=person).status_code == 204, "and can come back when the season starts"
 
 
 def test_searching_and_paging(owner: Person) -> None:

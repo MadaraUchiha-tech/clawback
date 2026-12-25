@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
+from psycopg import OperationalError
 from psycopg.rows import DictRow
+from psycopg_pool import PoolTimeout
 
 from . import events, invoices
 from .db import Db, Pool, one, tenant
@@ -19,7 +23,8 @@ from .reading.invoice import Reading, read
 from .reading.words import Page, UnreadableFile, open_image, read_image, read_pdf, to_jpeg
 
 log = logging.getLogger("clawback.intake")
-LEASE = timedelta(minutes=4)
+LEASE = timedelta(minutes=2)
+RENEWALS = 20  # so a file may take about a quarter of an hour. After that, something is wrong with it.
 TRIES = 3
 LINES = 400
 _SIGNATURES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png", b"%PDF-": "application/pdf"}
@@ -29,7 +34,7 @@ _SIGNATURES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png",
 class Picture:
     width: int
     height: int
-    jpeg: bytes | None  # None: the uploaded file is the picture
+    jpeg: bytes
 
 
 Reader = Callable[[bytes, str], tuple[Reading, list[int], list[Picture]]]
@@ -92,8 +97,7 @@ def read_file(data: bytes, kind: str) -> tuple[Reading, list[int], list[Picture]
     else:
         image = open_image(data)
         pages = [read_image(image)]
-        as_it_is = kind == "image/jpeg" and len(data) < 1_500_000
-        pictures = [Picture(pages[0].width, pages[0].height, None if as_it_is else to_jpeg(image))]
+        pictures = [Picture(pages[0].width, pages[0].height, to_jpeg(image))]
     reading, places = read(pages)
     if len(reading.lines) > LINES:
         raise UnreadableFile(f"This invoice has more than {LINES} lines.")
@@ -114,7 +118,8 @@ def work(pool: Pool, only: UUID | None = None, reader: Reader = read_file) -> bo
     try:
         with tenant(pool, business) as db:
             file = one(db, "SELECT content, media_type FROM documents WHERE id = %s", [document])
-        reading, places, pictures = reader(bytes(file["content"]), file["media_type"])
+        with _keeping_lease(pool, job):
+            reading, places, pictures = reader(bytes(file["content"]), file["media_type"])
         with tenant(pool, business) as db:
             if not _finish(db, job, "done"):
                 log.warning("lease lost", extra={"document": str(document)})
@@ -135,6 +140,30 @@ def work(pool: Pool, only: UUID | None = None, reader: Reader = read_file) -> bo
         log.info("read", extra={"document": str(document), "invoice": str(invoice), "lines": len(reading.lines),
                                 "sure": reading.sure, "seconds": round(time.monotonic() - started, 2)})  # fmt: skip
     return True
+
+
+@contextmanager
+def _keeping_lease(pool: Pool, job: DictRow) -> Iterator[None]:
+    """Shows the other workers that this one is alive, however long a file with many pages takes."""
+    finished = threading.Event()
+
+    def renew() -> None:
+        for _ in range(RENEWALS):
+            if finished.wait(LEASE.total_seconds() / 3):
+                return
+            try:
+                with pool.connection() as db:
+                    db.execute("UPDATE jobs SET lease_until = now() + %s WHERE lease = %s", [LEASE, job["lease"]])
+            except (OperationalError, PoolTimeout):  # the next time may still be early enough
+                log.warning("lease not renewed", extra={"document": str(job["document_id"])})
+
+    thread = threading.Thread(target=renew, name="lease", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        finished.set()
+        thread.join()
 
 
 def _take(pool: Pool, only: UUID | None) -> DictRow | None:

@@ -77,4 +77,5 @@ Apple laptop that was busy with other work:
 | Suppliers | 24 ms | 52 ms |
 | One supplier with 60 products | 56 ms | 115 ms |
 
-Reading a photo takes two to four seconds of one processor.
+On the same laptop, reading a photo took three to six seconds and a scan with ten pages 50 seconds. A worker needs up to 760 MB of
+memory for that, and doesn't grow when it reads one photo after another.

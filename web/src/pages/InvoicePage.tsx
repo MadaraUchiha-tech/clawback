@@ -7,7 +7,7 @@ import { CouldNotLoad, Failed, Loading, Slip, useTitle } from "../parts/bits";
 import { useAction, useCurrency, useDecision, useIsOwner } from "../parts/hooks";
 import { type Mark, Paper, tabFor } from "../parts/Paper";
 import { Lines } from "./Arrived";
-import { ClaimPanel, CreditPanel, subject } from "./ClaimPanel";
+import { ClaimPanel, CreditPanel, isFixed, subject } from "./ClaimPanel";
 import { Choices } from "./Home";
 import { Review } from "./Review";
 
@@ -70,7 +70,7 @@ type Shared = { invoice: Invoice; active: string | null; choose: (id: string | n
 function Checked({ invoice, active, choose, edit }: Shared & { edit: () => void }) {
 	const currency = useCurrency();
 	const owner = useIsOwner();
-	const locked = invoice.claim != null && invoice.claim.status !== "open";
+	const locked = invoice.claim != null && isFixed(invoice.claim);
 	return (
 		<div className="stack wide">
 			<header className="stack" style={{ gap: 8 }}>

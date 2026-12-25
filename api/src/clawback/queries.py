@@ -17,7 +17,10 @@ PATIENCE = 5
 _CARD = """
     SELECT i.id, i.document_id, i.number, i.day, i.goods, i.tax, i.total, i.status, i.is_credit, i.created_at,
            coalesce(s.name, i.supplier_text) AS supplier,
-           c.id AS claim_id, c.amount AS claim_amount, c.status AS claim_status,
+           c.id AS claim_id, c.status AS claim_status,
+           c.amount - CASE WHEN c.status = 'open'  -- only what is still to claim
+                           THEN (SELECT coalesce(sum(amount), 0) FROM credits WHERE claim_id = c.id)
+                           ELSE 0 END AS claim_amount,
            (SELECT count(*) FROM problems p WHERE p.invoice_id = i.id AND p.state <> 'dropped') AS problems
     FROM invoices i LEFT JOIN suppliers s ON s.id = i.supplier_id LEFT JOIN claims c ON c.invoice_id = i.id
 """
@@ -44,11 +47,14 @@ def inbox(db: Db) -> dict[str, Any]:
     values = {"patience": PATIENCE}
     totals = one(
         db,
-        """SELECT (SELECT coalesce(sum(amount), 0) FROM credits) AS recovered,
-                  (SELECT coalesce(sum(amount), 0) FROM claims WHERE status = 'sent')
-                    - (SELECT coalesce(sum(x.amount), 0) FROM credits x JOIN claims y ON y.id = x.claim_id
-                       WHERE y.status = 'sent') AS waiting,
-                  (SELECT coalesce(sum(amount), 0) FROM claims WHERE status = 'open') AS to_send,
+        """WITH unpaid AS (
+             SELECT c.status, sum(c.amount - coalesce(paid.amount, 0)) AS amount
+             FROM claims c LEFT JOIN (SELECT claim_id, sum(amount) AS amount FROM credits GROUP BY claim_id) paid
+               ON paid.claim_id = c.id
+             WHERE c.status IN ('open', 'sent') GROUP BY c.status)
+           SELECT (SELECT coalesce(sum(amount), 0) FROM credits) AS recovered,
+                  coalesce((SELECT amount FROM unpaid WHERE status = 'sent'), 0) AS waiting,
+                  coalesce((SELECT amount FROM unpaid WHERE status = 'open'), 0) AS to_send,
                   (SELECT count(*) FROM invoices WHERE status = 'checked' AND NOT is_credit) AS checked,
                   (SELECT coalesce(sum(goods), 0) FROM invoices
                    WHERE status = 'checked' AND NOT is_credit) AS billed""",
@@ -154,7 +160,7 @@ def suppliers(db: Db) -> list[DictRow]:
         """SELECT s.id, s.name, s.email, s.claim_hours,
                   count(i.id) AS invoices, coalesce(sum(i.goods), 0) AS billed,
                   count(c.id) AS with_claims,
-                  coalesce(sum(c.amount) FILTER (WHERE c.status = 'open'), 0) AS to_send,
+                  coalesce(sum(c.amount - coalesce(paid.amount, 0)) FILTER (WHERE c.status = 'open'), 0) AS to_send,
                   coalesce(sum(c.amount) FILTER (WHERE c.status <> 'open'), 0) AS claimed,
                   coalesce(sum(paid.amount), 0) AS credited
            FROM suppliers s
@@ -224,15 +230,11 @@ def document(db: Db, identity: UUID) -> DictRow:
     return row
 
 
-def picture(db: Db, document_id: UUID, number: int) -> tuple[bytes, str]:
-    row = db.execute(
-        """SELECT p.jpeg, CASE WHEN p.jpeg IS NULL THEN d.content END AS content, d.media_type
-           FROM pages p JOIN documents d ON d.id = p.document_id WHERE p.document_id = %s AND p.number = %s""",
-        [document_id, number],
-    ).fetchone()
+def picture(db: Db, document_id: UUID, number: int) -> bytes:
+    row = db.execute("SELECT jpeg FROM pages WHERE document_id = %s AND number = %s", [document_id, number]).fetchone()
     if not row:
         raise NotFound("This page doesn't exist.")
-    return (bytes(row["jpeg"]), "image/jpeg") if row["jpeg"] is not None else (bytes(row["content"]), row["media_type"])
+    return bytes(row["jpeg"])
 
 
 def proof(db: Db, invoice_id: UUID, line: UUID) -> bytes:

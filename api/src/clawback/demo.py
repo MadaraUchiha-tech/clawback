@@ -113,19 +113,20 @@ def _fill(db: Db, origin: str) -> None:
 
 
 def _add(db: Db, name: str, added: str) -> UUID:
-    """Puts one paper in, as if it had been photographed at that time (UTC)."""
+    """Puts one paper in, as if it had been photographed at that time (UTC). Only its picture is stored, not the upload
+    as well, because there can be many visitors and nobody will read it again."""
     photo = (FOLDER / f"{name}.jpg").read_bytes()
     reading, places = load(json.loads((FOLDER / f"{name}.json").read_text()))
     document = one(
         db,
         """INSERT INTO documents (business_id, sha256, media_type, content, created_at)
-           VALUES (current_setting('app.business')::uuid, %s, 'image/jpeg', %s, %s) RETURNING id, business_id""",
-        [hashlib.sha256(photo).digest(), photo, f"{added}+00"],
+           VALUES (current_setting('app.business')::uuid, %s, 'image/jpeg', '', %s) RETURNING id, business_id""",
+        [hashlib.sha256(photo).digest(), f"{added}+00"],
     )
     width, height = _size(photo)
     db.execute(
-        "INSERT INTO pages (business_id, document_id, number, width, height) VALUES (%s, %s, 0, %s, %s)",
-        [document["business_id"], document["id"], width, height],
+        "INSERT INTO pages (business_id, document_id, number, width, height, jpeg) VALUES (%s, %s, 0, %s, %s, %s)",
+        [document["business_id"], document["id"], width, height, photo],
     )
     db.execute(
         "INSERT INTO jobs (document_id, business_id, status) VALUES (%s, %s, 'done')",

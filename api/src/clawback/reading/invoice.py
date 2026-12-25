@@ -38,7 +38,7 @@ _UNITS = frozenset(
     """.split()
 )
 _GOODS = re.compile(r"(sub[- ]?total|goods|net|nett|total (net|goods|before|excl)|taxable)\b", re.I)
-_TAX = re.compile(r"(total )?(vat|tax|gst|cgst|sgst|igst)\b", re.I)
+_TAX = re.compile(r"(total )?(vat|tax|gst|cgst|sgst|igst)\b(?![ .:]*(reg|no\b|num|id\b|invoice|date))", re.I)
 _TOTAL = re.compile(r"(total|amount due|balance due|to pay|grand total|invoice total|credit total)\b", re.I)
 _CREDIT = re.compile(r"\bcredit (note|memo)\b", re.I)
 _NOT_A_NAME = re.compile(r"\b(?:tax invoice|invoice|credit|debit|memo|statement|delivery note|no[ .:])", re.I)
@@ -191,7 +191,9 @@ def _settle(sums: Sums, lines: Decimal, reading: Reading) -> None:
     """Picks the reading of each sum that agrees with the others, or else the plain one."""
     goods: list[Decimal | None] = [*sums.goods] or [None]
     total: list[Decimal | None] = [*sums.total] or [None]
-    taxes = [sum(choice, Decimal(0)) for choice in product(*sums.tax)]
+    # Each tax line can have two readings. With many of them there would be far too many combinations to try.
+    tax_lines = sums.tax if len(sums.tax) <= 6 else [options[:1] for options in sums.tax]
+    taxes = [sum(choice, Decimal(0)) for choice in product(*tax_lines)]
 
     def disagreements(choice: tuple[Decimal | None, Decimal, Decimal | None]) -> int:
         a, b, c = choice
@@ -214,7 +216,7 @@ def _read_line(row: Row, columns: dict[str, float], width: int) -> Line | None:
     guesses = [(n, value) for n, token in enumerate(row) if (value := guess(token.text)) is not None]
     if len(numbers) + len(guesses) < 2 or not any(len(re.sub(r"[^A-Za-z]", "", t.text)) >= 3 for t in row):
         return None
-    discounts = [value for token in row if (value := percent(token.text)) is not None]
+    discounts = [value for token in row if (value := percent(token.text)) is not None and 0 <= value <= 100]
     choice = _by_sums(row, numbers, guesses, discounts, columns, width)
     values = dict(guesses) | dict(numbers)
     quantity: Decimal | None

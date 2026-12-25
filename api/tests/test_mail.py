@@ -1,5 +1,7 @@
 """Email, sent for real to a small mail server that runs here."""
 
+import secrets
+import smtplib
 import socketserver
 import threading
 from collections.abc import Callable, Iterator
@@ -164,6 +166,32 @@ def test_a_mail_server_that_is_down_for_a_while(running_out: Restaurant, post: P
     assert mine(post, running_out) == []
     chores.remind(running_out.pool, post.smtp.send, ORIGIN)
     assert len(mine(post, running_out)) == 1
+
+
+def test_a_bad_address_does_not_bother_the_others(running_out: Restaurant, caplog: pytest.LogCaptureFixture) -> None:
+    """The others get one email, not one every few minutes, and the log doesn't say whose address it was."""
+    with running_out.tenant() as db:
+        bad = f"bad-{secrets.token_hex(4)}@example.com"
+        db.execute(
+            """WITH one AS (INSERT INTO users (email, name, password_hash) VALUES (%s, 'Bo', '!') RETURNING id)
+               INSERT INTO members SELECT %s, id, 'owner' FROM one""",
+            [bad, running_out.id],
+        )
+        rows = db.execute(
+            "SELECT email FROM users JOIN members ON user_id = id WHERE business_id = %s", [running_out.id]
+        )
+        team = {row["email"] for row in rows}
+    reached: list[str] = []
+
+    def send(to: str, subject: str, text: str) -> None:
+        if to == bad:
+            raise smtplib.SMTPRecipientsRefused({to: (550, b"no such mailbox")})
+        reached.append(to)
+
+    for _ in range(3):
+        chores.remind(running_out.pool, send, ORIGIN)
+    assert [to for to in reached if to in team] == [*team - {bad}]
+    assert bad not in caplog.text
 
 
 def test_reminders_can_be_switched_off(running_out: Restaurant, post: PostOffice) -> None:

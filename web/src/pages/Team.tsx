@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, take } from "../api";
+import { day } from "../format";
 import { CouldNotLoad, Failed, Loading, useTitle } from "../parts/bits";
 import { useAction, useIsOwner, useMe } from "../parts/hooks";
 import { useSignOut } from "../parts/Shell";
@@ -62,6 +63,7 @@ export function Team() {
 						</div>
 					)}
 					<Failed error={invite.error} />
+					<Invitations cancelled={() => setLink("")} />
 				</section>
 			) : (
 				<p>Only an owner can invite people.</p>
@@ -97,6 +99,38 @@ function Reminders({ on }: { on: boolean }) {
 			</label>
 			<Failed error={change.error} />
 		</section>
+	);
+}
+
+/** Links that still work. Whoever has one can join, so an owner can switch it off again. */
+function Invitations({ cancelled }: { cancelled: () => void }) {
+	const open = useQuery({ queryKey: ["invites"], queryFn: () => take(api.GET("/api/invites")) });
+	const cancel = useAction(
+		(invite: string) => take(api.DELETE("/api/invites/{invite}", { params: { path: { invite } } })),
+		cancelled,
+	);
+	if (open.error) return <CouldNotLoad error={open.error} again={open.refetch} />;
+	if (!open.data?.length) return null;
+	return (
+		<>
+			<h3>Links that nobody has used yet</h3>
+			<ul className="people">
+				{open.data.map((one) => (
+					<li key={one.id} className="row apart">
+						<span>
+							For {one.role === "owner" ? "an owner" : "staff"}
+							<span className="soft">
+								Made by {one.created_by}, works until {day(one.expires_at)}
+							</span>
+						</span>
+						<button type="button" className="link" disabled={cancel.busy} onClick={() => cancel.run(one.id)}>
+							Cancel this link
+						</button>
+					</li>
+				))}
+			</ul>
+			<Failed error={cancel.error} />
+		</>
 	);
 }
 

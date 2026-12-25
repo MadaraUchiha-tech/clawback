@@ -23,6 +23,14 @@ Letter = tuple[str, str]
 Answer = Literal["accepted", "disputed"]
 
 
+def is_fixed(db: Db, invoice: UUID) -> bool:
+    """Once a claim has been sent, what it says can't change any more."""
+    row = db.execute(
+        "SELECT sent_at IS NOT NULL OR status = 'closed' AS fixed FROM claims WHERE invoice_id = %s", [invoice]
+    ).fetchone()
+    return bool(row and row["fixed"])
+
+
 def _claim(db: Db, claim: UUID) -> DictRow:
     """The claim with its invoice, both locked."""
     found = db.execute("SELECT invoice_id FROM claims WHERE id = %s", [claim]).fetchone()
@@ -61,8 +69,9 @@ def _compose(db: Db, row: DictRow, link: str | None, sender: str) -> Letter:
     short = [problem for problem in problems if problem["kind"] == "short"]
     basis = "the delivery" if short == problems else "our agreed prices" if not short else "our prices and the delivery"
     return letters.claim(
-        row["business"], row["currency"], row["number"], row["day"], explained, row["amount"], link, sender, basis
-    )
+        row["business"], row["currency"], row["number"], row["day"], explained, row["amount"],
+        row["amount"] - row["remaining"], link, sender, basis,
+    )  # fmt: skip
 
 
 def send(db: Db, claim: UUID, origin: str, actor: str) -> Letter:
@@ -72,13 +81,13 @@ def send(db: Db, claim: UUID, origin: str, actor: str) -> Letter:
     """
     row = _claim(db, claim)
     if row["status"] != "open":
-        raise Conflict("This claim has already been sent.")
+        settled = row["status"] == "settled"
+        raise Conflict("This money has already come back." if settled else "This claim has already been sent.")
     token = secrets.token_urlsafe(18)
     db.execute("INSERT INTO claim_links VALUES (%s, %s, %s, now() + %s)", [token, row["business_id"], claim, LINK])
     subject, text = _compose(db, row, f"{origin}/c/{token}", actor)
     db.execute("UPDATE claims SET status = 'sent', sent_at = business_now(), message = %s WHERE id = %s", [text, claim])
-    events.note(db, actor, "sent", row["invoice_id"], amount=str(row["amount"]))
-    _refresh(db, claim)  # a credit may have come before the claim did
+    events.note(db, actor, "sent", row["invoice_id"], amount=str(row["remaining"]))
     return subject, text
 
 
@@ -89,8 +98,6 @@ def take_back(db: Db, claim: UUID, actor: str) -> UUID:
         raise Conflict("This claim isn't waiting for an answer.")
     if row["opened_at"] or row["answer"]:
         raise Conflict("The supplier has already seen this claim. You can stop claiming it instead.")
-    if row["remaining"] != row["amount"]:
-        raise Conflict("Part of this claim has already come back.")
     changed = db.execute(
         """UPDATE claims SET status = 'open', sent_at = NULL, chased_at = NULL, message = NULL
            WHERE id = %s AND opened_at IS NULL""",
@@ -120,10 +127,14 @@ def chase(db: Db, claim: UUID, origin: str, actor: str) -> Letter:
     row = _claim(db, claim)
     if row["status"] != "sent":
         raise Conflict("Only claims that are waiting for a credit can be chased.")
-    token = one(db, "SELECT token FROM claim_links WHERE claim_id = %s", [claim])["token"]
-    url = f"{origin}/c/{token}"
+    link = one(  # the old link goes on working, or there is a new one if it ran out
+        db,
+        """INSERT INTO claim_links VALUES (%s, %s, %s, now() + %s)
+           ON CONFLICT (claim_id) DO UPDATE SET expires_at = excluded.expires_at RETURNING token""",
+        [secrets.token_urlsafe(18), row["business_id"], claim, LINK],
+    )
+    url = f"{origin}/c/{link['token']}"
     db.execute("UPDATE claims SET chased_at = business_now() WHERE id = %s", [claim])
-    db.execute("UPDATE claim_links SET expires_at = now() + %s WHERE claim_id = %s", [LINK, claim])
     events.note(db, actor, "chased", row["invoice_id"])
     return letters.reminder(
         row["business"], row["currency"], row["number"], row["sent_at"].date(), row["remaining"], url, actor
@@ -141,9 +152,10 @@ def close(db: Db, claim: UUID, reason: str, actor: str) -> None:
 
 def _refresh(db: Db, claim: UUID) -> None:
     db.execute(
-        """UPDATE claims c SET status = CASE WHEN paid.amount >= c.amount THEN 'settled' ELSE 'sent' END
+        """UPDATE claims c SET status = CASE WHEN paid.amount >= c.amount THEN 'settled'
+                                             WHEN c.sent_at IS NULL THEN 'open' ELSE 'sent' END
            FROM (SELECT coalesce(sum(amount), 0) AS amount FROM credits WHERE claim_id = %(claim)s) paid
-           WHERE c.id = %(claim)s AND c.status IN ('sent', 'settled')""",
+           WHERE c.id = %(claim)s AND c.status <> 'closed'""",
         {"claim": claim},
     )
 
@@ -155,8 +167,30 @@ def note_amount(note: DictRow) -> Decimal:
     return max(Decimal(note["total"] or 0) - Decimal(note["tax"] or 0), NOTHING)
 
 
-def apply_note(db: Db, note: UUID) -> None:
-    """Matches a credit note with the claims it is for. If that isn't clear, a person decides."""
+def recount(db: Db, invoice: UUID) -> None:
+    """The claim for an invoice is new or has another amount. Some of it may have come back before it was sent, because
+    drivers write credit notes at the door."""
+    claim = one(db, "SELECT id, supplier_id, amount FROM claims WHERE invoice_id = %s", [invoice])
+    credited = one(db, "SELECT coalesce(sum(amount), 0) AS sum FROM credits WHERE claim_id = %s", [claim["id"]])["sum"]
+    notes = db.execute(
+        """SELECT n.id FROM invoices n
+           WHERE n.supplier_id = %(supplier_id)s AND n.is_credit AND n.status = 'checked'
+             AND (NOT EXISTS (SELECT 1 FROM credits WHERE note_id = n.id) OR (%(too_much)s
+                  AND EXISTS (SELECT 1 FROM credits WHERE note_id = n.id AND claim_id = %(id)s)))
+           ORDER BY n.created_at""",
+        {**claim, "too_much": credited > claim["amount"]},
+    ).fetchall()
+    for note in notes:
+        apply_note(db, note["id"], only_if_named=True)
+    _refresh(db, claim["id"])
+
+
+def apply_note(db: Db, note: UUID, only_if_named: bool = False) -> None:
+    """Matches a credit note with the claims it is for. If that isn't clear, a person decides.
+
+    A claim that hasn't been sent yet only gets the credit if the note names its invoice. The right amount alone could
+    be a coincidence, and nobody would send the claim any more.
+    """
     row = lock(db, note)
     before = db.execute("DELETE FROM credits WHERE note_id = %s RETURNING claim_id", [note]).fetchall()
     for old in before:
@@ -165,17 +199,17 @@ def apply_note(db: Db, note: UUID) -> None:
         return
     waiting = db.execute(
         """SELECT * FROM (
-             SELECT c.id, i.number_key,
+             SELECT c.id, c.status, i.number_key,
                     c.amount - coalesce((SELECT sum(amount) FROM credits WHERE claim_id = c.id), 0) AS remaining
              FROM claims c JOIN invoices i ON i.id = c.invoice_id
-             WHERE c.supplier_id = %s AND c.status = 'sent') w
+             WHERE c.supplier_id = %s AND c.status IN ('open', 'sent')) w
            WHERE remaining > 0""",
         [row["supplier_id"]],
     ).fetchall()
     amount = note_amount(row)
     text = fold_number(row["text"])
     named = [c for c in waiting if c["number_key"] and len(c["number_key"]) >= 4 and c["number_key"] in text]
-    exact = [c for c in waiting if c["remaining"] == amount]
+    exact = [c for c in waiting if c["status"] == "sent" and c["remaining"] == amount and not only_if_named]
     if len(named) == 1 or (named and sum(c["remaining"] for c in named) == amount):
         chosen = named
     elif not named and len(exact) == 1:

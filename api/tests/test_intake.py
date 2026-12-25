@@ -1,8 +1,9 @@
 """The reading queue: nothing gets lost, nothing gets counted twice."""
 
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal as D
 from uuid import UUID
 
@@ -22,7 +23,7 @@ def reader(data: bytes, kind: str) -> tuple[Reading, list[int], list[Picture]]:
     return (
         Reading("Harbour & Vale", data[3:].decode(), date(2026, 12, 14), lines=[line], goods=D(5), total=D(5)),
         [0],
-        [Picture(10, 10, None)],
+        [Picture(10, 10, b"jpeg")],
     )
 
 
@@ -113,6 +114,36 @@ def test_a_worker_that_was_too_slow_changes_nothing(pool: Pool, restaurant: Rest
 
     assert intake.work(pool, document, slow)
     assert restaurant.one("SELECT count(*) AS n FROM invoices")["n"] == 1
+
+
+def test_a_long_read_is_not_taken_away(pool: Pool, restaurant: Restaurant, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ten scanned pages can take longer than the lease. The worker shows that it is still alive."""
+    monkeypatch.setattr(intake, "LEASE", timedelta(seconds=0.6))
+    document, reads, others = add(restaurant), [], []
+
+    def slow(data: bytes, kind: str) -> tuple[Reading, list[int], list[Picture]]:
+        reads.append(document)
+        others.append(sum(intake.work(pool, document, reader) for _ in range(8) if not time.sleep(0.2)))
+        return reader(data, kind)
+
+    assert intake.work(pool, document, slow)
+    assert (job(pool, document)["status"], len(reads), others) == ("done", 1, [0])
+
+
+def test_a_worker_that_hangs_loses_its_file(
+    pool: Pool, restaurant: Restaurant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(intake, "LEASE", timedelta(seconds=0.3))
+    monkeypatch.setattr(intake, "RENEWALS", 1)
+    document = add(restaurant)
+
+    def hangs(data: bytes, kind: str) -> tuple[Reading, list[int], list[Picture]]:
+        time.sleep(0.8)
+        assert intake.work(pool, document, reader), "somebody else may take over"
+        return reader(data, kind)
+
+    assert intake.work(pool, document, hangs)
+    assert len(restaurant.all("SELECT 1 FROM invoices")) == 1
 
 
 def test_a_file_that_kills_its_worker_stops_after_three_times(pool: Pool, restaurant: Restaurant) -> None:

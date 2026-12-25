@@ -90,12 +90,15 @@ function Go({ to, children }: { to: string; children: ReactNode }) {
 	);
 }
 
+/** What is still missing. */
+const rest = (claim: Claim) => String(Number(claim.amount) - Number(claim.credited));
+
 function ToSend({ claim }: { claim: Claim }) {
 	const left = timeLeft(claim.deadline);
 	return (
 		<Slip
 			colour="pink"
-			stub={money(claim.amount, useCurrency())}
+			stub={money(rest(claim), useCurrency())}
 			actions={<Go to={`/invoices/${claim.invoice_id}`}>See the claim</Go>}
 		>
 			<strong>{claim.supplier} charged too much</strong>
@@ -109,11 +112,10 @@ function ToSend({ claim }: { claim: Claim }) {
 
 function ToChase({ claim }: { claim: Claim }) {
 	const currency = useCurrency();
-	const open = String(Number(claim.amount) - Number(claim.credited));
 	return (
 		<Slip
 			colour="pink"
-			stub={money(open, currency)}
+			stub={money(rest(claim), currency)}
 			actions={<Go to={`/invoices/${claim.invoice_id}`}>Follow up</Go>}
 		>
 			<strong>

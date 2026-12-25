@@ -120,7 +120,7 @@ CREATE TABLE pages (  -- the pictures that people see
     number int NOT NULL,
     width int NOT NULL,
     height int NOT NULL,
-    jpeg bytea,  -- empty if the uploaded file itself is the picture
+    jpeg bytea NOT NULL,  -- always made by us, because an uploaded photo also says where and with what it was taken
     PRIMARY KEY (document_id, number),
     FOREIGN KEY (business_id, document_id) REFERENCES documents (business_id, id) ON DELETE CASCADE
 );
@@ -232,8 +232,10 @@ CREATE TABLE claim_links (  -- lets a supplier open one claim without an account
 );
 
 CREATE TABLE invites (
-    token_hash bytea PRIMARY KEY,
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    token_hash bytea NOT NULL UNIQUE,
     business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
+    created_by uuid NOT NULL REFERENCES users ON DELETE CASCADE,  -- an invitation doesn't outlive its maker's access
     role text NOT NULL CHECK (role IN ('owner', 'staff')),
     expires_at timestamptz NOT NULL
 );
@@ -251,6 +253,8 @@ CREATE TABLE problems (
     FOREIGN KEY (business_id, invoice_id) REFERENCES invoices (business_id, id) ON DELETE CASCADE,
     FOREIGN KEY (business_id, line_id) REFERENCES lines (business_id, id) ON DELETE CASCADE
 );
+
+CREATE INDEX problems_twice ON problems ((detail->>'id')) WHERE kind = 'twice';
 
 CREATE TABLE credits (  -- money that came back. One credit note can settle several claims.
     business_id uuid NOT NULL,

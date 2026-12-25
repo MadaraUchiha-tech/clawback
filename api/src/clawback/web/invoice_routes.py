@@ -88,8 +88,8 @@ def sample(name: str, caller: SignedIn) -> Response:
 @router.get("/documents/{document}/pages/{number}", response_class=Response, tags=["documents"])
 def picture(document: UUID, number: int, caller: SignedIn) -> Response:
     with caller.db() as db:
-        content, kind = queries.picture(db, document, number)
-    return Response(content, media_type=kind, headers=PICTURE_HEADERS)
+        content = queries.picture(db, document, number)
+    return Response(content, media_type="image/jpeg", headers=PICTURE_HEADERS)
 
 
 @router.get("/invoices", response_model=list[s.Card], tags=["invoices"])

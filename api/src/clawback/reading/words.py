@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 from dataclasses import dataclass
 from functools import cache
@@ -111,7 +112,9 @@ def _pdf_words(pdf_page: Any, scale: float) -> tuple[Word, ...]:
     words = []
     for index in range(text_page.count_rects()):
         left, bottom, right, top = text_page.get_rect(index)
-        text = text_page.get_text_bounded(left, bottom, right, top).strip()
+        # PDFs can contain characters that no database takes, such as zero bytes and halves of emoji
+        text = text_page.get_text_bounded(left, bottom, right, top).encode(errors="ignore").decode()
+        text = re.sub(r"[\x00-\x1f]+", " ", text).strip()
         if text:
             x0, x1, y0, y1 = (v * scale for v in (left, right, height - top, height - bottom))
             words.append(Word(" ".join(text.split()), 1.0, ((x0, y0), (x1, y0), (x1, y1), (x0, y1))))

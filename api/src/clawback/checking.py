@@ -59,6 +59,16 @@ def plain(value: Decimal) -> str:
     return text
 
 
+def subject(kind: str, amount: Decimal, detail: dict[str, Any]) -> tuple[object, ...]:
+    """What a decision was about. If this is still the same after a change, so is the decision."""
+    match kind:
+        case "price" | "rise":  # whether a price is right doesn't depend on how many boxes came
+            return detail["known"], detail["charged"]
+        case "twice":
+            return detail["number"], detail["day"]
+    return (amount,)
+
+
 def check(lines: Sequence[BilledLine], goods: Decimal | None) -> list[Problem]:
     problems = [problem for line in lines for problem in _check_line(line)]
     billed = sum((line.total for line in lines if line.total is not None), NOTHING)
@@ -84,7 +94,9 @@ def _check_line(line: BilledLine) -> list[Problem]:
         problems.append(Problem("sum", line.total - should_be, line.id, {"should_be": plain(should_be)}))
 
     received = line.quantity if line.received is None else min(max(line.received, NOTHING), line.quantity)
-    missing = money((line.quantity - received) * price)
+    # Nobody can get back more than was billed, even if the total is lower than the printed price would make it.
+    billed_each = price if line.total >= should_be else line.total / line.quantity
+    missing = money((line.quantity - received) * billed_each)
     if missing > 0:
         detail = {"billed": plain(line.quantity), "received": plain(received), "why": line.shortage}
         problems.append(Problem("short", missing, line.id, detail))

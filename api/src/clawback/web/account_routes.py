@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
@@ -115,8 +116,24 @@ def remove_member(user: UUID, caller: Owner) -> None:
 def invite(data: s.NewInvite, caller: Owner) -> s.InviteLink:
     app = caller.app
     accounts.limit(app.pool, f"invite:{caller.session.business}", 30, timedelta(days=1))
-    token = accounts.invite(app.pool, caller.session.business, data.role)
+    with caller.db() as db:
+        token = accounts.invite(db, caller.session.business, data.role, caller.session.user)
+        events.note(db, caller.name, "invited", None, role=data.role)
     return s.InviteLink(link=f"{app.settings.origin}/join/{token}")
+
+
+@router.get("/invites", response_model=list[s.Invitation])
+def invites(caller: Owner) -> Any:
+    """Invitations that nobody has used yet."""
+    with caller.db() as db:
+        return accounts.invites(db, caller.session.business)
+
+
+@router.delete("/invites/{invite}", status_code=204)
+def cancel_invite(invite: UUID, caller: Owner) -> None:
+    """The link stops working at once."""
+    with caller.db() as db:
+        accounts.cancel_invite(db, caller.session.business, invite)
 
 
 @router.get("/invites/{token}")
