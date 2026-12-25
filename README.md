@@ -54,7 +54,7 @@ http://localhost:8000. For a real server, see [Running it](docs/running.md).
 
 | Measured | Result |
 | --- | --- |
-| Lines read exactly right on 50 generated invoices it had never seen, blurred, tilted and shaded like bad phone photos | 388 of 390 |
+| Lines read exactly right on 50 generated invoices it had never seen, blurred, tilted and shaded like bad phone photos | 430 of 433 |
 | Of those invoices, accepted although something was wrong | 0 of 50 |
 | Amounts read right on photos of 100 real till receipts | 239 of 246 |
 | Of those receipts, accepted although something was wrong | 0 of 100 |

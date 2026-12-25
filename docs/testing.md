@@ -36,23 +36,29 @@ The numbers in the README come from these scripts, not from the tests.
 blurred, noisy and unevenly lit. `evals/score.py` compares what was read with the truth.
 
 ```sh
-uv run --with pillow python evals/make_invoices.py /tmp/invoices 50 8000   # folder, how many, seed
+uv run --with pillow python evals/make_invoices.py /tmp/invoices 50 11000   # folder, how many, seed
 uv run python evals/score.py /tmp/invoices
 ```
 
 It needs Chrome to draw the invoices. Set `CHROME` if it's not where macOS puts it.
 
 A set is blind only once. As soon as I've looked at its mistakes and corrected the reader, its score says nothing about the next
-invoice. So here are the last two sets, each scored before anybody looked at it:
+invoice. So here are the last five sets, each scored before anybody looked at it:
 
 | 50 new invoices | Lines read exactly right | Accepted without a person | Accepted although wrong |
 | --- | --- | --- | --- |
 | Seed 7000 | 358 of 370 (96.8%) | 41 | 0 |
-| Seed 8000, after the correction | 388 of 390 (99.5%) | 46 | 0 |
+| Seed 8000, after a correction | 388 of 390 (99.5%) | 46 | 0 |
+| Seed 9000, with a second look at missing numbers | 388 of 389 (99.7%) | 46 | 0 |
+| Seed 10000, believing only a clear second look | 421 of 430 (97.9%) | 43 | 0 |
+| Seed 11000, after another correction. **This is the reader as it is now** | 430 of 433 (99.3%) | 41 | 0 |
 
-The first set showed that a decimal point in old-style figures is easily read as a hyphen, so 165.35 became 165-35 and the line was
-lost. The reader now takes the likely number, and keeps it in doubt until the whole invoice adds up. Both sets use the same five
-layouts, so an unusual one can do worse.
+Set 7000 showed that a decimal point in old-style figures is easily read as a hyphen, so 165.35 became 165-35 and the line was
+lost. The reader now takes the likely number, and keeps it in doubt until the whole invoice adds up.
+
+Set 10000 showed that the second look didn't follow the tilt of the page. On one invoice it saw the rows above and below, and
+missed five quantities. All sets use the same five layouts, so an unusual one can do worse. The last column matters most: what
+isn't certain has to end up with a person.
 
 **Real photos.** `evals/receipts.py` uses 100 real till receipts from [CORD](https://github.com/clovaai/cord) (Park et al. 2019,
 CC BY 4.0). They aren't invoices, but they are real, crumpled paper photographed by real people. 239 of 246 amounts and 240 of 251
