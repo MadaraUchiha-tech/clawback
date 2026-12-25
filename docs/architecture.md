@@ -48,7 +48,9 @@ sequenceDiagram
 2. `rows.py` straightens the page. It follows each printed row, even if the paper is tilted or bent.
 3. `invoice.py` finds the headings, puts words into columns, and looks for a reading in which quantity × price gives the line
    total and the lines give the invoice total. An invoice proves itself this way, which a language model can't promise.
-4. What doesn't add up becomes a *doubt*. An invoice with a doubt waits for a person and can't start a claim.
+4. A single digit is easily missed on a whole page. If a line has no quantity or price, the reader looks again at exactly the
+   place where it should be, and believes what it sees there only if it's clear.
+5. What doesn't add up becomes a *doubt*. An invoice with a doubt waits for a person and can't start a claim.
 
 A doubt can mean that the camera or the supplier made the mistake. The software can't know which, so it asks.
 

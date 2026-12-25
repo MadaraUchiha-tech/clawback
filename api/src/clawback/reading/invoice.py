@@ -102,7 +102,8 @@ def read_all(found: Sequence[tuple[Page, Image]]) -> tuple[Reading, list[int]]:
     missed = []
     for at, (_, image) in enumerate(found):
         seen = look_again(image, [gap for on, gap in gaps[:MOST_GAPS] if on == at])
-        missed.append([word for word in seen if word.score >= SURE])  # a guess is worth less than an empty box
+        # A guess is worth less than an empty box
+        missed.append([word for word in seen if word.score >= SURE and number(word.text) is not None])
     if any(missed):
         pages = [replace(page, words=(*page.words, *more)) for page, more in zip(pages, missed, strict=True)]
         reading, places = read(pages)
@@ -237,8 +238,9 @@ def _gaps(row: Row, columns: dict[str, float], width: int) -> list[Gap]:
         for left, right in pairwise(row):
             x = columns.get(column, -1)
             if left.x1 < x < right.x0:
-                top = min(left.box[1][1], right.box[0][1])
-                bottom = max(left.box[2][1], right.box[3][1])
+                part = (x - left.x1) / (right.x0 - left.x1)  # the row may climb between its two neighbours
+                top = left.box[1][1] + (right.box[0][1] - left.box[1][1]) * part
+                bottom = left.box[2][1] + (right.box[3][1] - left.box[2][1]) * part
                 x0, x1 = max(left.x1 + 1, x - width * 0.06), min(right.x0 - 1, x + width * 0.06)
                 gaps.append((x0, top, x1, bottom))
     return gaps
@@ -292,7 +294,10 @@ def _read_line(row: Row, columns: dict[str, float], width: int) -> Line | None:
     name: list[str] = []
     for n, token in enumerate(row):
         if n == quantity_at and (glued := re.fullmatch(r"[\d.]+([A-Za-z]+)", token.text)):
-            unit = glued[1].upper()
+            if glued[1].lower() in _UNITS:
+                unit = glued[1].upper()
+            else:  # the first word of the product
+                name.append(glued[1])
         if n in used or percent(token.text) is not None:
             continue
         if token.text.lower().strip(".") in _UNITS and quantity_at >= 0 and abs(n - quantity_at) == 1:

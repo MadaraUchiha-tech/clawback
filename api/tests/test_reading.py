@@ -107,6 +107,21 @@ def test_a_unit_glued_to_the_quantity() -> None:
     assert (line.quantity, line.unit, line.description, line.doubts) == (D(4), "BX", "PLUM TOMATOES", [])
 
 
+def test_a_product_glued_to_the_quantity() -> None:
+    [line] = read([page(*HEAD, ["", "", "11.25Beef", "", "8.20", "92.25"], *totals("92.25", "92.25"))]).lines
+    assert (line.quantity, line.unit, line.description) == (D("11.25"), None, "Beef")
+
+
+def test_the_second_look_follows_a_tilted_row() -> None:
+    """A strip that is too tall would show the digits of the rows above and below."""
+    gaps: list[tuple[int, Gap]] = []
+    rows = [["TOM025", "PLUM TOMATOES 6KG", "", "BX", "11.40", "45.60"]]
+    read_pages([page(*HEAD, *rows, *totals("45.60", "45.60"), tilt=0.05)], gaps)
+    [(_, (_, top, _, bottom))] = gaps
+    assert 17 <= bottom - top <= 19
+    assert abs(top - (40 + 30 * 4 + 0.05 * 493)) < 2
+
+
 def test_a_currency_sign_read_as_a_five() -> None:
     reading = read([page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"], *totals("545.60", "C45.60"))])
     assert (reading.goods, reading.total, reading.doubts) == (D("45.60"), D("45.60"), [])
@@ -165,7 +180,13 @@ def test_a_page_full_of_unclear_tax_lines_does_not_take_for_ever() -> None:
 
 @pytest.mark.parametrize(
     ("second", "score", "quantity", "sure"),
-    [("4", 0.9, "4", True), ("7", 0.9, "7", False), ("4", 0.6, None, False), (None, 0, None, False)],
+    [
+        ("4", 0.9, "4", True),
+        ("7", 0.9, "7", False),
+        ("4", 0.6, None, False),
+        ("。", 0.9, None, False),
+        (None, 0, None, False),
+    ],
 )
 def test_a_missing_number_gets_a_second_look(
     monkeypatch: pytest.MonkeyPatch, second: str | None, score: float, quantity: str | None, sure: bool

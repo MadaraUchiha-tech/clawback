@@ -6,6 +6,8 @@ A restaurant photographs each supplier invoice when it arrives. Clawback reads e
 prices and with what was really delivered. If something is wrong, it writes the claim, gives the supplier a page to answer on, and
 keeps track until the credit note is there.
 
+**[Try the live demo](https://useclawback.vercel.app)**. It opens a made-up restaurant, and no account is needed.
+
 ![An invoice with four marked lines, and the claim for £16.15 next to it](docs/images/invoice.webp)
 
 ## Why
@@ -35,7 +37,10 @@ purchasing department.
 
 ## Try it
 
-You need [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer. A PostgreSQL of its own is started for you.
+The [live demo](https://useclawback.vercel.app) gives you a sample restaurant that disappears after three hours. It runs on free
+hosting, so please don't put real invoices there.
+
+To run it yourself, you need [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer. A PostgreSQL of its own is started for you.
 
 ```sh
 cd web && npm ci && npm run build

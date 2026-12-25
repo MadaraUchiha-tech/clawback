@@ -55,6 +55,9 @@ reads an invoice while the person waits. Reminders by email need a worker and ar
    DATABASE_URL=<as clawback_app> ADMIN_DATABASE_URL=<as the owner> uv run python -m clawback migrate
    ```
 4. Set `DATABASE_URL` (as `clawback_app`), `ORIGIN`, `TRUST_PROXY=1` and `INLINE_READING=1` in the project, and deploy.
+5. Check it from outside, if `DEMO=1`: `python3 deploy/smoke.py https://your-project.vercel.app`.
+
+The text recognition is large, so the first request after a quiet time has to wait a few seconds until the function has started.
 
 ## Settings
 
