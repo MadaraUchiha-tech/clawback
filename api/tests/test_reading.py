@@ -107,6 +107,33 @@ def test_a_unit_glued_to_the_quantity() -> None:
     assert (line.quantity, line.unit, line.description, line.doubts) == (D(4), "BX", "PLUM TOMATOES", [])
 
 
+def test_what_was_ordered_is_not_part_of_the_name() -> None:
+    head = [*HEAD[:3], ["Description", "", "Ordered", "Shipped", "Price", "Total"]]
+    lines = read(
+        [
+            page(
+                *head,
+                ["EGGS TRAY 30", "", "6", "5", "2.00", "10.00"],
+                ["LEMONS", "", "4", "4", "3.00", "12.00"],
+                *totals("22.00", "22.00"),
+            )
+        ]
+    ).lines
+    assert [(line.description, line.quantity) for line in lines] == [("EGGS TRAY 30", D(5)), ("LEMONS", D(4))]
+
+
+def test_a_name_that_ends_like_a_unit() -> None:
+    line = ["", "CORIANDER BUNCH", "4", "BX", "11.40", "45.60"]
+    [with_unit] = read([page(*HEAD, line, *totals("45.60", "45.60"))]).lines
+    assert (with_unit.description, with_unit.unit) == ("CORIANDER BUNCH", "BX")
+    line[3] = ""
+    [without] = read([page(*HEAD, line, *totals("45.60", "45.60"))]).lines
+    assert (without.description, without.unit) == ("CORIANDER BUNCH", None)
+    head = [*HEAD[:3], ["Description", "", "UOM", "Qty", "Price", "Total"]]
+    [before] = read([page(*head, ["CORIANDER", "", "BUNCH", "4", "11.40", "45.60"], *totals("45.60", "45.60"))]).lines
+    assert (before.description, before.unit) == ("CORIANDER", "BUNCH")
+
+
 def test_a_product_glued_to_the_quantity() -> None:
     [line] = read([page(*HEAD, ["", "", "11.25Beef", "", "8.20", "92.25"], *totals("92.25", "92.25"))]).lines
     assert (line.quantity, line.unit, line.description) == (D("11.25"), None, "Beef")

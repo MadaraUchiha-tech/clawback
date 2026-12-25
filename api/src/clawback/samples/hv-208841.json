@@ -10,7 +10,7 @@
  "text": "Harbour & Vale Provisions Invoice no. INVOICE HV-208841\nUnit 7, Dockside Trading Estate Date 14/12/2026\naccounts@harbourvale.example Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nCode Description Qty UOM Unit Total\nTOM025 TOMS PLUM ITAL 6KG BX 4 BX 11.40 45.60\nOILEV5 OLIVE OIL EXT VIRGIN 5LTR 3 EA 38.95 116.85\nCHKBR5 CHICKEN BRST SKNLS 5KG 6 CS 31.20 187.20\nBUT250 BUTTER UNSLTD 40X250G 1 CS 74.00 74.00\nSALMFS SALMON FILLET SIDE C/W 7.385 KG 17.90 132.19\nFLR16T FLOUR 00 CAPUTO 15KG 2 SK 21.75 43.50\nNAPK2W NAPKIN 2PLY WHT 40CM X2000 1 CS 28.60 28.60\nDELCHG FUEL SURCHARGE 1 EA 4.50 4.50\nGoods 632.44\nVAT 6.62\nTOTAL GBP 639.06\nShortages must be notified within 24 hours of delivery.",
  "lines": [
   {
-   "description": "TOMS PLUM ITAL 6KG",
+   "description": "TOMS PLUM ITAL 6KG BX",
    "code": "TOM025",
    "quantity": "4",
    "unit": "BX",

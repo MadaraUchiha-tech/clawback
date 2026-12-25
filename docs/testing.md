@@ -60,6 +60,10 @@ Set 10000 showed that the second look didn't follow the tilt of the page. On one
 missed five quantities. All sets use the same five layouts, so an unusual one can do worse. The last column matters most: what
 isn't certain has to end up with a person.
 
+In set 11000, 415 of 433 product names were recognised. That number isn't blind: 13 of them were lost at first, because "bunch" in
+"Coriander bunch" was taken for the unit. Most of the rest have one wrong letter. When a name is close to a known product, a person
+is asked whether it's the same.
+
 **Real photos.** `evals/receipts.py` uses 100 real till receipts from [CORD](https://github.com/clovaai/cord) (Park et al. 2019,
 CC BY 4.0). They aren't invoices, but they are real, crumpled paper photographed by real people. 239 of 246 amounts and 240 of 251
 product names were read right. None was turned into the right line, because till receipts have no column headings, and none was

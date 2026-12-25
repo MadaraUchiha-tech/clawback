@@ -300,7 +300,9 @@ def _read_line(row: Row, columns: dict[str, float], width: int) -> Line | None:
                 name.append(glued[1])
         if n in used or percent(token.text) is not None:
             continue
-        if token.text.lower().strip(".") in _UNITS and quantity_at >= 0 and abs(n - quantity_at) == 1:
+        if number(token.text) is not None and abs(token.x - columns.get("ordered", -width)) < width * 0.05:
+            continue  # what was ordered isn't part of the name
+        if token.text.lower().strip(".") in _UNITS and _is_unit(token, n - quantity_at, quantity_at, columns, width):
             unit = token.text.upper().strip(".")
         elif token.x < money_starts:
             name.append(token.text)
@@ -322,6 +324,13 @@ def _read_line(row: Row, columns: dict[str, float], width: int) -> Line | None:
         box=_around(row),
         doubts=doubts,
     )
+
+
+def _is_unit(token: Token, steps: int, quantity_at: int, columns: dict[str, float], width: int) -> bool:
+    """Whether "bunch" is the unit, or the end of "Coriander bunch". It stands next to the quantity either way."""
+    if quantity_at < 0 or abs(steps) != 1:
+        return False
+    return steps == 1 or ("unit" in columns and abs(token.x - columns["unit"]) < width * 0.05)
 
 
 def _around(row: Row) -> Corners:

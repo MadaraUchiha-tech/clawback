@@ -7,6 +7,7 @@ from concurrent.futures import ProcessPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 
+from clawback.matching import key_of
 from clawback.reading.invoice import read_all
 from clawback.reading.words import open_image, read_image
 
@@ -33,8 +34,10 @@ def one(path: Path) -> dict:
         str(reading.total) == truth["total"],
         reading.supplier == truth["supplier"],
     )
+    names = {key_of(None, line["description"]) for line in truth["lines"]}
+    named = sum(key_of(None, line.description) in names for line in reading.lines)
     perfect = right == len(wanted) == len(got) and all(details[:3])
-    return {"name": path.stem, "lines": len(wanted), "right": right, "silent": silent, "details": details, "perfect": perfect,
+    return {"name": path.stem, "lines": len(wanted), "right": right, "named": named, "silent": silent, "details": details, "perfect": perfect,
             "sure": reading.sure, "seconds": seconds, "doubts": reading.doubts + [d for line in reading.lines for d in line.doubts]}  # fmt: skip
 
 
@@ -47,6 +50,7 @@ if __name__ == "__main__":
     print(
         f"lines read exactly right     {sum(r['right'] for r in results)}/{lines} = {sum(r['right'] for r in results) / lines:.1%}"
     )
+    print(f"product names recognised     {sum(r['named'] for r in results)}/{lines}")
     print(f"whole invoice right          {sum(r['perfect'] for r in results)}/{n}")
     print(f"accepted without a person    {sum(r['sure'] for r in results)}/{n}")
     print(
