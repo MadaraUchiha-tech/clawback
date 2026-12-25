@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from .mail import Smtp
+
 
 @dataclass(frozen=True, slots=True)
 class Settings:
@@ -14,6 +16,7 @@ class Settings:
     inline_reading: bool = False  # read invoices inside web requests, for hosts without background workers
     trust_proxy: bool = False  # take the visitor's address from X-Real-IP
     max_upload: int = 4_000_000
+    mail: Smtp | None = None  # for forgotten passwords and claims that are about to run out
 
     @property
     def secure(self) -> bool:
@@ -24,6 +27,11 @@ class Settings:
         url = os.environ.get("DATABASE_URL")
         if not url:
             raise SystemExit("DATABASE_URL is not set. See .env.example.")
+        smtp = os.environ.get("SMTP_URL")
+        try:
+            mail = Smtp.parse(smtp, os.environ.get("MAIL_FROM", "")) if smtp else None
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
         return Settings(
             database_url=url,
             origin=os.environ.get("ORIGIN", "http://localhost:5173").rstrip("/"),
@@ -31,6 +39,7 @@ class Settings:
             inline_reading=_flag("INLINE_READING"),
             trust_proxy=_flag("TRUST_PROXY"),
             max_upload=int(os.environ.get("MAX_UPLOAD", "4000000")),
+            mail=mail,
         )
 
 

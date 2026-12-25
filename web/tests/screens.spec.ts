@@ -20,7 +20,7 @@ test("every screen is accessible and fits", async ({ page }) => {
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
 	page.on("console", (message) => {
-		if (message.type() === "error" && !message.text().includes("401")) errors.push(message.text());
+		if (message.type() === "error" && !/401|404/.test(message.text())) errors.push(message.text());
 	});
 	await page.goto("/");
 	await expect(page.locator("g.pink")).toHaveCount(4);
@@ -30,6 +30,13 @@ test("every screen is accessible and fits", async ({ page }) => {
 	await inspect(page, "sign-in");
 	await page.goto("/register");
 	await inspect(page, "register");
+	await page.goto("/forgot");
+	await expect(page.getByText("This server can't send email.")).toBeVisible();
+	await page.goto("/reset/an-old-link");
+	await page.getByLabel("New password").fill("a long password");
+	await page.getByRole("button", { name: "Save and sign in" }).click();
+	await expect(page.getByRole("alert")).toContainText("This link has been used or is too old.");
+	await inspect(page, "reset");
 	await openDemo(page);
 	await inspect(page, "home");
 	await page.getByRole("link", { name: "See the claim" }).click();

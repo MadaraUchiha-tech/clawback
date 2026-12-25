@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
+import smtplib
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
@@ -16,9 +18,13 @@ from psycopg.rows import DictRow
 
 from .db import Db, Pool, one
 from .errors import Conflict, Invalid, NotAllowed, NotFound, NotSignedIn, TooMany
+from .mail import Send
+
+log = logging.getLogger("clawback.accounts")
 
 SESSION = timedelta(days=30)
 INVITE = timedelta(days=7)
+RESET = timedelta(hours=1)
 Role = Literal["owner", "staff"]
 
 _hasher = PasswordHasher()
@@ -53,7 +59,7 @@ def register(pool: Pool, email: str, password: str, name: str, business: str, cu
     with pool.connection() as db, db.transaction():
         user = _add_user(db, email, password, name)
         row = one(db, "INSERT INTO businesses (name, currency) VALUES (%s, %s) RETURNING id", [business, currency])
-        db.execute("INSERT INTO members VALUES (%s, %s, 'owner')", [row["id"], user])
+        db.execute("INSERT INTO members (business_id, user_id, role) VALUES (%s, %s, 'owner')", [row["id"], user])
         return start_session(db, user, row["id"])
 
 
@@ -181,8 +187,55 @@ def accept_invite(pool: Pool, token: str, email: str, password: str, name: str) 
         if not row:
             raise NotFound("This invitation has been used or is too old. Ask for a new one.")
         user = _add_user(db, email, password, name)
-        db.execute("INSERT INTO members VALUES (%s, %s, %s)", [row["business_id"], user, row["role"]])
+        db.execute(
+            "INSERT INTO members (business_id, user_id, role) VALUES (%s, %s, %s)",
+            [row["business_id"], user, row["role"]],
+        )
         return start_session(db, user, row["business_id"])
+
+
+def forgot_password(pool: Pool, send: Send, origin: str, email: str) -> None:
+    """Sends a link to the address if somebody has an account with it. Run it after the answer has gone out: whether it
+    did anything must not show, not even in how long it took."""
+    token = secrets.token_urlsafe(32)
+    with pool.connection() as db, db.transaction():
+        user = db.execute(
+            """INSERT INTO resets SELECT %s, u.id, now() + %s FROM users u
+               WHERE lower(u.email) = lower(%s) AND EXISTS (SELECT 1 FROM members WHERE user_id = u.id)
+               RETURNING (SELECT email FROM users WHERE id = user_id) AS email""",
+            [_digest(token), RESET, email],
+        ).fetchone()
+    if not user:
+        log.info("password link for nobody")
+        return
+    text = (
+        f"Hello,\n\nYou can choose a new password for Clawback here. The link works once, for one hour:\n"
+        f"{origin}/reset/{token}\n\nIf you didn't ask for this, you don't have to do anything.\n"
+    )
+    try:
+        send(user["email"], "Choose a new password", text)
+    except (OSError, smtplib.SMTPException):
+        log.exception("password link not sent")
+
+
+def choose_password(pool: Pool, token: str, password: str) -> str:
+    """Uses up the link, signs the person out everywhere else and in here."""
+    with pool.connection() as db, db.transaction():
+        row = db.execute(
+            "DELETE FROM resets WHERE token_hash = %s AND expires_at > now() RETURNING user_id", [_digest(token)]
+        ).fetchone()
+        if not row:
+            raise NotFound("This link has been used or is too old. Ask for a new one.")
+        user = row["user_id"]
+        db.execute("DELETE FROM resets WHERE user_id = %s", [user])
+        db.execute("DELETE FROM sessions WHERE user_id = %s", [user])
+        db.execute("UPDATE users SET password_hash = %s WHERE id = %s", [_hasher.hash(password), user])
+        member = db.execute(
+            "SELECT business_id FROM members WHERE user_id = %s ORDER BY role LIMIT 1", [user]
+        ).fetchone()
+        if not member:
+            raise NotSignedIn("Your password is changed, but you aren't on a team any more.")
+        return start_session(db, user, member["business_id"])
 
 
 def reset_password(pool: Pool, email: str, password: str) -> None:

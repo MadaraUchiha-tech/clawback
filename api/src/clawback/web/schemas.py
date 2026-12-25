@@ -37,6 +37,23 @@ class SignIn(In):
     password: Annotated[str, Field(max_length=200)]
 
 
+class Forgotten(In):
+    email: EmailStr
+
+
+class NewPassword(In):
+    password: Password
+
+
+class Reminders(In):
+    on: bool
+
+
+class Site(BaseModel):
+    demo: bool
+    mail: bool  # whether this server can send links for forgotten passwords
+
+
 class InviteAcceptance(In):
     email: EmailStr
     password: Password
@@ -63,6 +80,7 @@ class Me(BaseModel):
     currency: str
     is_demo: bool
     now: datetime  # the sample restaurant stays on one day
+    reminders: bool | None  # an email before claims run out. Null if this person or server doesn't get any.
 
 
 class Member(BaseModel):

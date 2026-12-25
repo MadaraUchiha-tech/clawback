@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from .. import accounts, demo, events
+from ..db import one as one_row
 from ..errors import NotFound
 from . import schemas as s
 from .context import AppState, Owner, SignedIn, cookie_name, set_cookie, visitor
@@ -24,6 +25,28 @@ def register(data: s.Registration, request: Request, response: Response, app: Ap
 def sign_in(data: s.SignIn, request: Request, response: Response, app: AppState) -> None:
     accounts.limit(app.pool, f"visitor:{visitor(request, app)}", 50, timedelta(minutes=15))
     set_cookie(response, app, accounts.sign_in(app.pool, data.email, data.password))
+
+
+@router.get("/site")
+def site(app: AppState) -> s.Site:
+    """What this server offers to people who aren't signed in."""
+    return s.Site(demo=app.settings.demo, mail=app.settings.mail is not None)
+
+
+@router.post("/password", status_code=202)
+def forgot_password(data: s.Forgotten, request: Request, later: BackgroundTasks, app: AppState) -> None:
+    """Sends a link to choose a new password. The answer doesn't say whether there is such an account."""
+    if not app.settings.mail:
+        raise NotFound("This server can't send email.")
+    accounts.limit(app.pool, f"forgot:{visitor(request, app)}", 10, timedelta(hours=1))
+    accounts.limit(app.pool, f"forgot:{data.email.lower()}", 3, timedelta(hours=1))
+    later.add_task(accounts.forgot_password, app.pool, app.settings.mail.send, app.settings.origin, data.email)
+
+
+@router.post("/password/{token}", status_code=204)
+def choose_password(token: str, data: s.NewPassword, request: Request, response: Response, app: AppState) -> None:
+    accounts.limit(app.pool, f"visitor:{visitor(request, app)}", 50, timedelta(minutes=15))
+    set_cookie(response, app, accounts.choose_password(app.pool, token, data.password))
 
 
 @router.post("/demo", status_code=204, tags=["demo"])
@@ -46,7 +69,12 @@ def sign_out(request: Request, response: Response, app: AppState) -> None:
 def me(caller: SignedIn) -> s.Me:
     one = caller.session
     with caller.db() as db:
-        now = db.execute("SELECT business_now() AS now").fetchone()
+        row = one_row(
+            db,
+            "SELECT business_now() AS now, reminders FROM members WHERE business_id = %s AND user_id = %s",
+            [one.business, one.user],
+        )
+    reminds = caller.app.settings.mail is not None and one.role == "owner" and not one.is_demo
     return s.Me(
         name=one.name,
         email=one.email,
@@ -54,8 +82,18 @@ def me(caller: SignedIn) -> s.Me:
         business=one.business_name,
         currency=one.currency,
         is_demo=one.is_demo,
-        now=now["now"] if now else datetime.now(UTC),
+        now=row["now"],
+        reminders=row["reminders"] if reminds else None,
     )
+
+
+@router.put("/me/reminders", status_code=204)
+def set_reminders(data: s.Reminders, caller: SignedIn) -> None:
+    with caller.db() as db:
+        db.execute(
+            "UPDATE members SET reminders = %s WHERE business_id = %s AND user_id = %s",
+            [data.on, caller.session.business, caller.session.user],
+        )
 
 
 @router.get("/team")

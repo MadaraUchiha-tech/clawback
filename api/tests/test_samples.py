@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from clawback import demo, intake
+from clawback import chores, demo, intake
 from clawback.config import Settings
 from clawback.db import Pool
 from clawback.web.app import create_app
@@ -58,7 +58,7 @@ def test_demos_are_separate_and_disappear(visitor: TestClient, pool: Pool) -> No
     with pool.connection() as db:
         db.execute("UPDATE businesses SET expires_at = now() - interval '1 second' WHERE expires_at IS NOT NULL")
     assert visitor.get("/api/me").status_code == 401
-    demo.clean_up(pool)
+    chores.tidy(pool)
     with pool.connection() as db:
         assert db.execute("SELECT 1 FROM users WHERE email LIKE 'demo-%'").fetchall() == []
 

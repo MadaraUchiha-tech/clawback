@@ -1,5 +1,6 @@
 """The API as a browser uses it, and as someone who shouldn't."""
 
+import re
 import secrets
 from collections.abc import Callable, Iterator
 from datetime import date
@@ -97,16 +98,14 @@ def test_guessing_passwords_is_slowed_down(new_client: Callable[[], TestClient])
 
 def test_nothing_works_without_signing_in(app: Any, new_client: Callable[[], TestClient]) -> None:
     """Goes through every address the API has, so a new one can't be forgotten."""
-    public = {"/api/register", "/api/session", "/api/health", "/api/demo"}
+    public = {"/api/register", "/api/session", "/api/health", "/api/site", "/api/demo", "/api/password"}
     client, checked = new_client(), 0
     for path, methods in app.openapi()["paths"].items():
-        if path in public or path.startswith(("/api/shared/", "/api/invites/{")):
+        if path in public or path.startswith(("/api/shared/", "/api/invites/{", "/api/password/{")):
             continue
         for method in methods:
-            address = path
-            for name in ("document", "invoice", "note", "problem", "claim", "supplier", "product"):
-                address = address.replace(f"{{{name}}}", str(uuid4()))
-            assert client.request(method, address.replace("{number}", "0")).status_code == 401, (method, path)
+            address = re.sub(r"\{\w+\}", str(uuid4()), path.replace("{number}", "0"))
+            assert client.request(method, address).status_code == 401, (method, path)
             checked += 1
     assert checked > 20
 

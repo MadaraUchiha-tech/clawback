@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
@@ -178,8 +178,23 @@ def _fail(pool: Pool, job: DictRow, message: str, *, final: bool) -> None:
             events.note(db, "Clawback", "unreadable", None, document=str(job["document_id"]), reason=message)
 
 
-def work_forever(pool: Pool, stopped: Callable[[], bool], pause: float = 1.0) -> None:
+def work_forever(
+    pool: Pool,
+    stopped: Callable[[], bool],
+    pause: float = 1.0,
+    chores: Sequence[Callable[[], object]] = (),
+    every: float = 300,
+) -> None:
+    """Reads documents until it's told to stop, and does the chores in between, every ``every`` seconds."""
+    due = 0.0
     while not stopped():
+        if time.monotonic() >= due:
+            due = time.monotonic() + every
+            for chore in chores:
+                try:
+                    chore()
+                except Exception:
+                    log.exception("chore failed")
         try:
             busy = work(pool)
         except Exception:  # the database may be away for a moment

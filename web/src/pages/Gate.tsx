@@ -3,7 +3,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, take } from "../api";
 import { Failed, Loading, useTitle } from "../parts/bits";
-import { useAction } from "../parts/hooks";
+import { useAction, useSite } from "../parts/hooks";
 import { useDemo } from "./Landing";
 
 function Gate({ title, children }: { title: string; children: ReactNode }) {
@@ -56,6 +56,7 @@ export function SignIn() {
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const demo = useDemo();
+	const site = useSite().data;
 	const signIn = useAction(
 		(_: undefined) => take(api.POST("/api/session", { body: { email, password } })),
 		() => go("/"),
@@ -76,14 +77,101 @@ export function SignIn() {
 				</button>
 				<Failed error={signIn.error} />
 			</form>
-			<p className="soft">
-				New here? <Link to="/register">Create an account</Link> or{" "}
-				<button type="button" className="link" disabled={demo.busy} onClick={() => demo.run(undefined)}>
-					try a sample restaurant
-				</button>
-				.
-			</p>
+			<div className="soft stack" style={{ gap: 6 }}>
+				<p>
+					<Link to="/forgot">Forgot your password?</Link>
+				</p>
+				<p>
+					New here? <Link to="/register">Create an account</Link>
+					{site?.demo && (
+						<>
+							{" "}
+							or{" "}
+							<button type="button" className="link" disabled={demo.busy} onClick={() => demo.run(undefined)}>
+								try a sample restaurant
+							</button>
+						</>
+					)}
+					.
+				</p>
+			</div>
 			<Failed error={demo.error} />
+		</Gate>
+	);
+}
+
+export function Forgot() {
+	const site = useSite();
+	const [email, setEmail] = useState("");
+	const [sent, setSent] = useState(false);
+	const ask = useAction(
+		(_: undefined) => take(api.POST("/api/password", { body: { email } })),
+		() => setSent(true),
+	);
+	return (
+		<Gate title="Choose a new password">
+			{sent ? (
+				<p role="status">
+					If there is an account for {email}, a link is on its way. It works for one hour. Look in your spam
+					folder too.
+				</p>
+			) : site.data && !site.data.mail ? (
+				<p>
+					This server can't send email. Whoever runs it can set a new password for you with{" "}
+					<code>python -m clawback reset-password</code>.
+				</p>
+			) : (
+				<form className="stack" onSubmit={submit(() => ask.run(undefined))}>
+					<Field
+						label="Your email"
+						hint="We send you a link"
+						type="email"
+						complete="username"
+						value={email}
+						change={setEmail}
+					/>
+					<button type="submit" className="button main" disabled={ask.busy}>
+						Send the link
+					</button>
+					<Failed error={ask.error ?? site.error} />
+				</form>
+			)}
+			<p className="soft">
+				<Link to="/sign-in">Back to sign in</Link>
+			</p>
+		</Gate>
+	);
+}
+
+export function Reset() {
+	const { token = "" } = useParams();
+	const go = useNavigate();
+	const [password, setPassword] = useState("");
+	const save = useAction(
+		(_: undefined) =>
+			take(api.POST("/api/password/{token}", { params: { path: { token } }, body: { password } })),
+		() => go("/", { replace: true }),
+	);
+	return (
+		<Gate title="Choose a new password">
+			<form className="stack" onSubmit={submit(() => save.run(undefined))}>
+				<Field
+					label="New password"
+					hint="At least 10 characters. You're signed out everywhere else."
+					type="password"
+					complete="new-password"
+					min={10}
+					value={password}
+					change={setPassword}
+				/>
+				<button type="submit" className="button main" disabled={save.busy}>
+					Save and sign in
+				</button>
+				<Failed error={save.error} />
+			</form>
+			<p className="soft">
+				<Link to="/forgot">Ask for a new link</Link>
+			</p>
 		</Gate>
 	);
 }

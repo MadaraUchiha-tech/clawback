@@ -10,9 +10,10 @@ import os
 import signal
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
-from . import accounts, intake
+from . import accounts, chores, intake
 from .config import Settings
 from .db import check_role, grant, migrate, open_pool
 from .errors import Problematic
@@ -67,7 +68,10 @@ def run_worker(settings: Settings) -> None:
     pool = open_pool(settings.database_url, size=2)
     check_role(pool)
     logging.getLogger("clawback").info("worker started")
-    intake.work_forever(pool, stop.is_set)
+    jobs: list[Callable[[], object]] = [lambda: chores.tidy(pool)]
+    if mail := settings.mail:
+        jobs.append(lambda: chores.remind(pool, mail.send, settings.origin))
+    intake.work_forever(pool, stop.is_set, chores=jobs)
     pool.close()
 
 

@@ -66,6 +66,7 @@ export function Team() {
 			) : (
 				<p>Only an owner can invite people.</p>
 			)}
+			{me?.reminders != null && <Reminders on={me.reminders} />}
 			<p>
 				<button
 					type="button"
@@ -77,6 +78,25 @@ export function Team() {
 				</button>
 			</p>
 		</div>
+	);
+}
+
+function Reminders({ on }: { on: boolean }) {
+	const change = useAction((next: boolean) => take(api.PUT("/api/me/reminders", { body: { on: next } })));
+	return (
+		<section className="stack">
+			<h2>Email</h2>
+			<label className="row" style={{ gap: 9 }}>
+				<input
+					type="checkbox"
+					checked={on}
+					disabled={change.busy}
+					onChange={(event) => change.run(event.target.checked)}
+				/>
+				Email me before a claim runs out
+			</label>
+			<Failed error={change.error} />
+		</section>
 	);
 }
 

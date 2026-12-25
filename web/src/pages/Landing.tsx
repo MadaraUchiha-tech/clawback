@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router";
 import { api, take } from "../api";
 import { Failed, Slip, useTitle } from "../parts/bits";
-import { useAction } from "../parts/hooks";
+import { useAction, useSite } from "../parts/hooks";
 import { Marked } from "../parts/Paper";
 import photo from "./hero.jpg";
 import hero from "./hero.json";
@@ -21,6 +21,7 @@ export function useDemo() {
 export function Landing() {
 	useTitle("Get back what suppliers overcharge");
 	const demo = useDemo();
+	const hasDemo = useSite().data?.demo ?? true; // nearly always, and the button shouldn't jump into place
 	return (
 		<div className="public">
 			<header className="row apart">
@@ -41,15 +42,17 @@ export function Landing() {
 							in a phone photo and wrote the claim letter. It keeps track until the credit note arrives.
 						</p>
 						<div className="row">
-							<button
-								type="button"
-								className="button main"
-								disabled={demo.busy}
-								onClick={() => demo.run(undefined)}
-							>
-								{demo.busy ? "Opening the restaurant" : "Try it with a sample restaurant"}
-							</button>
-							<Link to="/register" className="button">
+							{hasDemo && (
+								<button
+									type="button"
+									className="button main"
+									disabled={demo.busy}
+									onClick={() => demo.run(undefined)}
+								>
+									{demo.busy ? "Opening the restaurant" : "Try it with a sample restaurant"}
+								</button>
+							)}
+							<Link to="/register" className={hasDemo ? "button" : "button main"}>
 								Create an account
 							</Link>
 						</div>

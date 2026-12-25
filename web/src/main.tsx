@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router";
 import { ApiError } from "./api";
-import { Join, Register, SignIn } from "./pages/Gate";
+import { Forgot, Join, Register, Reset, SignIn } from "./pages/Gate";
 import { Home } from "./pages/Home";
 import { InvoicePage } from "./pages/InvoicePage";
 import { Landing } from "./pages/Landing";
@@ -68,6 +68,8 @@ if (root) {
 					<Routes>
 						<Route path="/sign-in" element={<SignIn />} />
 						<Route path="/register" element={<Register />} />
+						<Route path="/forgot" element={<Forgot />} />
+						<Route path="/reset/:token" element={<Reset />} />
 						<Route path="/join/:token" element={<Join />} />
 						<Route path="/c/:token" element={<SharedClaim />} />
 						<Route element={<Inside />}>

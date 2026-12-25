@@ -19,6 +19,14 @@ export function useMe() {
 	});
 }
 
+/** What this server offers. Not every one has a demo or can send email. */
+export const useSite = () =>
+	useQuery({
+		queryKey: ["site"],
+		queryFn: () => take(api.GET("/api/site")),
+		staleTime: Number.POSITIVE_INFINITY,
+	});
+
 /** For pages behind the sign-in, where there always is somebody. */
 export function useCurrency(): string {
 	return useMe().data?.currency ?? "GBP";

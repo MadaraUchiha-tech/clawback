@@ -38,6 +38,7 @@ CREATE TABLE members (
     business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
     user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
     role text NOT NULL CHECK (role IN ('owner', 'staff')),
+    reminders boolean NOT NULL DEFAULT true,  -- an email when a claim is about to run out
     PRIMARY KEY (business_id, user_id)
 );
 
@@ -45,6 +46,12 @@ CREATE TABLE sessions (
     token_hash bytea PRIMARY KEY,
     user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
     business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE resets (  -- links for people who forgot their password
+    token_hash bytea PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
     expires_at timestamptz NOT NULL
 );
 
@@ -199,6 +206,7 @@ CREATE TABLE claims (
     status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'sent', 'settled', 'closed')),
     amount numeric(12, 2) NOT NULL CHECK (amount >= 0),
     deadline timestamptz NOT NULL,
+    reminded_at timestamptz,
     sent_at timestamptz,
     opened_at timestamptz,  -- when the supplier's page was first opened
     chased_at timestamptz,

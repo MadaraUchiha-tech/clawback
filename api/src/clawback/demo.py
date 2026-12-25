@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from . import accounts, claims, invoices, suppliers
+from .chores import tidy
 from .db import Db, Pool, one, tenant
 from .errors import NotFound, TooMany
 from .invoices import Arrived
@@ -59,7 +60,7 @@ TO_TRY = (
 
 def start(pool: Pool, origin: str) -> str:
     """Creates the restaurant and gives a session token."""
-    clean_up(pool)
+    tidy(pool)  # hosts without a worker have nobody else to do it
     with pool.connection() as db, db.transaction():
         if one(db, "SELECT count(*) AS n FROM businesses WHERE expires_at IS NOT NULL")["n"] >= MOST:
             raise TooMany("Too many people are trying the demo right now. Please come back in an hour.")
@@ -141,18 +142,6 @@ def _send(db: Db, invoice: UUID, origin: str, sent: str) -> UUID:
     claims.send(db, claim, origin, "Sam")
     db.execute("UPDATE claims SET sent_at = %s WHERE id = %s", [f"{sent}+00", claim])
     return claim
-
-
-def clean_up(pool: Pool) -> None:
-    with pool.connection() as db, db.transaction():
-        gone = db.execute("DELETE FROM businesses WHERE expires_at < now() RETURNING id").fetchall()
-        if gone:
-            db.execute(
-                """DELETE FROM users u WHERE u.email LIKE 'demo-%%@example.invalid'
-                   AND NOT EXISTS (SELECT 1 FROM members m WHERE m.user_id = u.id)"""
-            )
-        db.execute("DELETE FROM sessions WHERE expires_at < now()")
-        db.execute("DELETE FROM attempts WHERE at < now() - interval '2 days'")
 
 
 def photo(name: str) -> bytes:
