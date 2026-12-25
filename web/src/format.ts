@@ -1,3 +1,5 @@
+import { now } from "./clock";
+
 /** Money and numbers arrive as text, so that no cent is lost on the way. They only become numbers to be shown. */
 
 export type Amount = string | null | undefined;
@@ -33,6 +35,12 @@ const UNITS: Record<string, [string, string]> = {
 	tn: ["tin", "tins"],
 };
 
+/** "box" for BX, "each" for EA */
+export function unitWord(unit: string | null): string {
+	const printed = unit?.toLowerCase().replace(/\.$/, "") ?? "";
+	return printed === "ea" ? "each" : UNITS[printed]?.[0] || printed;
+}
+
 /** "4 boxes" for 4.000 and BX. Units that we don't know stay as they are printed. */
 export function amountOf(value: Amount, unit: string | null): string {
 	const printed = unit?.toLowerCase().replace(/\.$/, "") ?? "";
@@ -50,7 +58,7 @@ export function price(value: Amount): string {
 export function day(value: string | null | undefined): string {
 	if (!value) return "no date";
 	const date = new Date(value.length === 10 ? `${value}T12:00:00` : value);
-	const sameYear = date.getFullYear() === new Date().getFullYear();
+	const sameYear = date.getFullYear() === new Date(now()).getFullYear();
 	return date.toLocaleDateString("en-GB", {
 		day: "numeric",
 		month: "short",
@@ -69,9 +77,10 @@ export function moment(value: string): string {
 
 export type Left = { text: string; urgency: "late" | "soon" | "calm" };
 
-export function timeLeft(deadline: string, now = Date.now()): Left {
-	const hours = (new Date(deadline).getTime() - now) / 3_600_000;
-	if (hours <= 0) return { text: "The time to claim is over, but it's worth asking", urgency: "late" };
+export function timeLeft(deadline: string, at = now()): Left {
+	const hours = (new Date(deadline).getTime() - at) / 3_600_000;
+	if (hours <= 0)
+		return { text: `The time to claim ended on ${day(deadline)}. You can still ask.`, urgency: "late" };
 	if (hours < 1)
 		return { text: `${Math.max(1, Math.round(hours * 60))} minutes left to claim`, urgency: "soon" };
 	if (hours < 48) {
@@ -84,13 +93,13 @@ export function timeLeft(deadline: string, now = Date.now()): Left {
 	return { text: `${Math.floor(hours / 24)} days left to claim`, urgency: "calm" };
 }
 
-export function daysAgo(value: string, now = Date.now()): string {
-	const days = Math.floor((now - new Date(value).getTime()) / 86_400_000);
+export function daysAgo(value: string, at = now()): string {
+	const days = Math.floor((at - new Date(value).getTime()) / 86_400_000);
 	if (days <= 0) return "today";
 	return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
-export const today = (): string => new Date().toLocaleDateString("en-CA");
+export const today = (): string => new Date(now()).toLocaleDateString("en-CA");
 
 /** What a person types: "1,234.50" and "1234,5" are both fine. Null if it isn't a number. */
 export function typed(text: string): string | null {

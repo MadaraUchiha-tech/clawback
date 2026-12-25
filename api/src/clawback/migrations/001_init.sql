@@ -4,6 +4,18 @@
 -- Some links are only checked at the end of a transaction (DEFERRED). Otherwise a business couldn't be deleted,
 -- because its suppliers would go before the invoices that point to them.
 
+-- The time for the business of this transaction. The sample restaurant for visitors stays on one day in December, because
+-- the dates on its photographed invoices can't move along. For everybody else this is now().
+CREATE FUNCTION business_now() RETURNS timestamptz LANGUAGE sql STABLE AS $$
+    SELECT now() + coalesce(nullif(current_setting('app.clock', true), ''), '0')::interval
+$$;
+
+-- The time to claim runs from the delivery. That is when the invoice was added, or the end of the day that is printed
+-- on it if it was added later. A photo of an old invoice doesn't get new time.
+CREATE FUNCTION claim_deadline(added timestamptz, printed date, hours int) RETURNS timestamptz LANGUAGE sql STABLE AS $$
+    SELECT least(added, (printed + 1)::timestamp AT TIME ZONE 'UTC') + hours * interval '1 hour'
+$$;
+
 CREATE TABLE users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     email text NOT NULL,
@@ -18,7 +30,8 @@ CREATE TABLE businesses (
     name text NOT NULL,
     currency char(3) NOT NULL DEFAULT 'GBP',
     created_at timestamptz NOT NULL DEFAULT now(),
-    expires_at timestamptz  -- demo businesses only
+    expires_at timestamptz,  -- demo businesses only
+    clock interval NOT NULL DEFAULT '0'  -- see business_now()
 );
 
 CREATE TABLE members (
@@ -89,7 +102,7 @@ CREATE TABLE documents (
     media_type text NOT NULL,
     content bytea NOT NULL,
     uploaded_by uuid REFERENCES users ON DELETE SET NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
+    created_at timestamptz NOT NULL DEFAULT business_now(),
     UNIQUE (business_id, id),
     UNIQUE (business_id, sha256)  -- the same file twice is the same document
 );
@@ -136,7 +149,7 @@ CREATE TABLE invoices (
     doubts jsonb NOT NULL DEFAULT '[]',
     text text NOT NULL DEFAULT '',
     version int NOT NULL DEFAULT 1,  -- goes up with every change, so two people can't overwrite each other
-    created_at timestamptz NOT NULL DEFAULT now(),
+    created_at timestamptz NOT NULL DEFAULT business_now(),
     UNIQUE (business_id, id),
     FOREIGN KEY (business_id, document_id) REFERENCES documents (business_id, id) ON DELETE CASCADE,
     FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id) DEFERRABLE INITIALLY DEFERRED,
@@ -160,6 +173,7 @@ CREATE TABLE lines (
     discount numeric(5, 2),
     total numeric(12, 2),
     received numeric(12, 3),  -- empty means everything arrived
+    shortage text CHECK (shortage IN ('missing', 'damaged', 'wrong', 'poor')),  -- why it's less, if somebody said so
     page int NOT NULL DEFAULT 0,
     box jsonb,
     doubts jsonb NOT NULL DEFAULT '[]',
@@ -170,6 +184,13 @@ CREATE TABLE lines (
 );
 CREATE INDEX lines_product ON lines (product_id);
 
+CREATE TABLE proofs (  -- a photo of what was damaged or missing
+    line_id uuid PRIMARY KEY,
+    business_id uuid NOT NULL,
+    jpeg bytea NOT NULL,
+    FOREIGN KEY (business_id, line_id) REFERENCES lines (business_id, id) ON DELETE CASCADE
+);
+
 CREATE TABLE claims (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     business_id uuid NOT NULL,
@@ -179,13 +200,14 @@ CREATE TABLE claims (
     amount numeric(12, 2) NOT NULL CHECK (amount >= 0),
     deadline timestamptz NOT NULL,
     sent_at timestamptz,
+    opened_at timestamptz,  -- when the supplier's page was first opened
     chased_at timestamptz,
     message text,
     answer text CHECK (answer IN ('accepted', 'disputed')),  -- from the supplier's own page
     answer_text text,
     answered_at timestamptz,
     closed_reason text,
-    created_at timestamptz NOT NULL DEFAULT now(),
+    created_at timestamptz NOT NULL DEFAULT business_now(),
     UNIQUE (business_id, id),
     UNIQUE (invoice_id),
     FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id) DEFERRABLE INITIALLY DEFERRED,
@@ -227,7 +249,7 @@ CREATE TABLE credits (  -- money that came back. One credit note can settle seve
     claim_id uuid NOT NULL,
     note_id uuid NOT NULL,
     amount numeric(12, 2) NOT NULL CHECK (amount > 0),
-    created_at timestamptz NOT NULL DEFAULT now(),
+    created_at timestamptz NOT NULL DEFAULT business_now(),
     PRIMARY KEY (claim_id, note_id),
     FOREIGN KEY (business_id, claim_id) REFERENCES claims (business_id, id) ON DELETE CASCADE,
     FOREIGN KEY (business_id, note_id) REFERENCES invoices (business_id, id) ON DELETE CASCADE
@@ -236,7 +258,7 @@ CREATE TABLE credits (  -- money that came back. One credit note can settle seve
 CREATE TABLE events (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
-    at timestamptz NOT NULL DEFAULT now(),
+    at timestamptz NOT NULL DEFAULT business_now(),
     actor text NOT NULL,
     kind text NOT NULL,
     invoice_id uuid,
@@ -249,7 +271,7 @@ DO $$
 DECLARE name text;
 BEGIN
     FOREACH name IN ARRAY ARRAY['suppliers', 'products', 'product_keys', 'prices', 'documents', 'pages', 'invoices',
-                                'lines', 'claims', 'problems', 'credits', 'events'] LOOP
+                                'lines', 'proofs', 'claims', 'problems', 'credits', 'events'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', name);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', name);
         EXECUTE format('CREATE POLICY own_rows ON %I USING (business_id = nullif(current_setting(''app.business'', true), '''')::uuid)', name);

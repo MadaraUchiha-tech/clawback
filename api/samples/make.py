@@ -54,6 +54,11 @@ PAPERS: dict[str, tuple[dict[str, object], str, str, str, list[Row], str]] = {
         ("", "BEEF MINCE 80/20", "12.400", "KG", "7.95", None),
         ("", "LAMB SHLDR BONELESS", "6.250", "KG", "12.60", None),
         ("", "CHICKEN WINGS", "10.000", "KG", "3.10", None)], ""),
+    "hv-207915": (HV, "HV-207915", "25/11/2026", "white", [
+        ("CHKBR5", "CHICKEN BRST SKNLS 5KG", "3", "CS", "31.20", None),
+        ("TOM025", "TOMS PLUM ITAL 6KG BX", "3", "BX", "10.95", None),
+        ("FLR16T", "FLOUR 00 CAPUTO 15KG", "2", "SK", "21.75", None),
+        ("SALMFS", "SALMON FILLET SIDE C/W", "5.940", "KG", "17.90", None)], ""),
     "hv-208102": (HV, "HV-208102", "02/12/2026", "white", [
         ("TOM025", "TOMS PLUM ITAL 6KG BX", "5", "BX", "10.95", None),
         ("OILEV5", "OLIVE OIL EXT VIRGIN 5LTR", "4", "EA", "38.95", None),
@@ -98,7 +103,7 @@ PAPERS: dict[str, tuple[dict[str, object], str, str, str, list[Row], str]] = {
         ("", "BEEF MINCE 80/20", "11.850", "KG", "8.75", None),
         ("", "LAMB SHLDR BONELESS", "5.900", "KG", "12.60", None),
         ("", "OXTAIL", "4.200", "KG", "9.40", None)], ""),
-    "cn-4502": (HV, "CN-4502", "16/12/2026", "pink", [
+    "cn-4502": (HV, "CN-4502", "15/12/2026", "pink", [
         ("CHKBR5", "CHICKEN BRST SKNLS 5KG", "1", "CS", "31.20", None)], "Credit against invoice HV-208515, 1 case not delivered"),
 }  # fmt: skip
 

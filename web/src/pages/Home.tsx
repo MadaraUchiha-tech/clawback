@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { api, type Card, type Claim, type Schemas, take } from "../api";
+import { api, type Card, type Claim, pageUrl, type Schemas, take } from "../api";
 import { daysAgo, money, timeLeft } from "../format";
 import { CouldNotLoad, Failed, Loading, Slip, useTitle } from "../parts/bits";
 import { useAction, useCurrency, useDecision, useInbox, useMe } from "../parts/hooks";
-import { AddInvoice, useUploads } from "../parts/uploads";
+import { useSample } from "../parts/samples";
+import { AddInvoice } from "../parts/uploads";
 
 type Inbox = Schemas["Inbox"];
 
@@ -16,12 +17,13 @@ export function Home() {
 	if (inbox.error) return <CouldNotLoad error={inbox.error} again={inbox.refetch} />;
 	if (!inbox.data) return <Loading />;
 	const { totals } = inbox.data;
+	const quiet = inbox.data.waiting.filter((claim) => !claim.needs_push); // the others are among the things to do
 	const isNew = totals.checked === 0 && inbox.data.review.length === 0 && inbox.data.reading.length === 0;
 	return (
 		<div className="stack wide">
 			{isNew ? <FirstSteps /> : <ToDo inbox={inbox.data} />}
 			{me?.is_demo && <Samples />}
-			{inbox.data.waiting.length > 0 && <Waiting claims={inbox.data.waiting} />}
+			{quiet.length > 0 && <Waiting claims={quiet} />}
 		</div>
 	);
 }
@@ -41,13 +43,11 @@ function ToDo({ inbox }: { inbox: Inbox }) {
 	return (
 		<section className="stack">
 			<header style={{ marginBottom: 10 }}>
-				<h1>
-					{open === 0 ? "Nothing needs you" : open === 1 ? "One thing needs you" : `${open} things need you`}
-				</h1>
+				<h1>{open === 0 ? "Nothing to do" : open === 1 ? "One thing to do" : `${open} things to do`}</h1>
 				<p className="soft" style={{ marginTop: 8, fontSize: 17 }}>
-					{money(recovered, currency)} has come back so far
-					{Number(waiting) > 0 && `, suppliers still owe you ${money(waiting, currency)}`}
-					{Number(to_send) > 0 && `, and ${money(to_send, currency)} is waiting to be claimed`}.
+					{Number(to_send) > 0 && `${money(to_send, currency)} to claim. `}
+					{Number(waiting) > 0 && `${money(waiting, currency)} owed by suppliers. `}
+					{money(recovered, currency)} back so far.
 				</p>
 			</header>
 			{inbox.to_send.map((claim) => (
@@ -100,7 +100,7 @@ function ToSend({ claim }: { claim: Claim }) {
 		>
 			<strong>{claim.supplier} charged too much</strong>
 			<p>
-				<span className="soft">Invoice {claim.number}. </span>
+				<span className="soft nowrap">Invoice {claim.number}.</span>{" "}
 				<span className={left.urgency === "calm" ? "soft" : "soon"}>{left.text}</span>
 			</p>
 		</Slip>
@@ -122,8 +122,11 @@ function ToChase({ claim }: { claim: Claim }) {
 					: `${claim.supplier} hasn't credited this yet`}
 			</strong>
 			<p className="soft">
-				Invoice {claim.number}, claimed {claim.sent_at && daysAgo(claim.sent_at)}
-				{claim.answer === "accepted" ? ". They accepted it." : "."}
+				<span className="nowrap">Invoice {claim.number}</span>, claimed{" "}
+				{claim.sent_at && daysAgo(claim.sent_at)}.{" "}
+				{claim.answer === "accepted"
+					? "They accepted it."
+					: !claim.answer && !claim.opened_at && "They haven't opened it yet."}
 			</p>
 		</Slip>
 	);
@@ -131,7 +134,10 @@ function ToChase({ claim }: { claim: Claim }) {
 
 function ToReview({ card }: { card: Card }) {
 	return (
-		<Slip actions={<Go to={`/invoices/${card.id}`}>Check it</Go>}>
+		<Slip
+			stub={<img src={pageUrl(card.document_id, 0)} alt="" loading="lazy" />}
+			actions={<Go to={`/invoices/${card.id}`}>Check it</Go>}
+		>
 			<strong>Some numbers on this invoice need a look</strong>
 			<p className="soft">
 				{card.supplier ?? "Unknown supplier"}, {card.number ? `invoice ${card.number}` : "no number"}, added{" "}
@@ -185,7 +191,10 @@ function Question({ question }: { question: Schemas["Question"] }) {
 			</strong>
 			<p className="soft">
 				{question.description ? `${question.description}: ` : ""}
-				{question.text}. <Link to={`/invoices/${question.invoice_id}`}>Invoice {question.number}</Link>
+				{question.text}.{" "}
+				<Link className="nowrap" to={`/invoices/${question.invoice_id}`}>
+					Invoice {question.number}
+				</Link>
 			</p>
 			<Failed error={decide.error} />
 		</Slip>
@@ -251,7 +260,11 @@ function Waiting({ claims }: { claims: Claim[] }) {
 								<td>{claim.sent_at && daysAgo(claim.sent_at)}</td>
 								<td className="wide-only">
 									{claim.answer_text ??
-										(claim.answer === "accepted" ? "Accepted" : (claim.answer ?? "None yet"))}
+										(claim.answer === "accepted"
+											? "Accepted"
+											: claim.opened_at
+												? "None yet, but they opened it"
+												: "Not opened yet")}
 								</td>
 								<td className="right">{money(claim.amount, currency)}</td>
 							</tr>
@@ -287,23 +300,18 @@ function Samples() {
 		queryFn: () => take(api.GET("/api/samples")),
 		staleTime: Number.POSITIVE_INFINITY,
 	});
-	const { add } = useUploads();
-	const pick = useAction(async (name: string) => {
-		const photo = await fetch(`/api/samples/${name}`);
-		if (!photo.ok) throw new Error("This sample couldn't be loaded.");
-		add([new File([await photo.blob()], `${name}.jpg`, { type: "image/jpeg" })]);
-	});
+	const { pick, busy, error } = useSample();
 	if (!samples.data?.length) return null;
 	return (
 		<section className="stack">
 			<div>
-				<h2>Three more papers just came in</h2>
-				<p className="soft">Add one and watch it being read. It's the real thing, not a recording.</p>
+				<h2>Try it on a new invoice</h2>
+				<p className="soft">Pick one. It is read now, in a few seconds.</p>
 			</div>
 			<ul className="samples">
 				{samples.data.map((sample) => (
 					<li key={sample.name}>
-						<button type="button" onClick={() => pick.run(sample.name)} disabled={pick.busy}>
+						<button type="button" onClick={() => pick(sample.name)} disabled={busy}>
 							<img src={`/api/samples/${sample.name}`} alt="" width="84" height="98" loading="lazy" />
 							<span>
 								<strong>{sample.title}</strong>
@@ -313,7 +321,7 @@ function Samples() {
 					</li>
 				))}
 			</ul>
-			<Failed error={pick.error} />
+			<Failed error={error} />
 		</section>
 	);
 }

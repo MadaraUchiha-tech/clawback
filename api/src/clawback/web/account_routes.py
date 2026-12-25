@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 
-from .. import accounts, demo
+from .. import accounts, demo, events
 from ..errors import NotFound
 from . import schemas as s
 from .context import AppState, Owner, SignedIn, cookie_name, set_cookie, visitor
@@ -44,6 +45,8 @@ def sign_out(request: Request, response: Response, app: AppState) -> None:
 @router.get("/me")
 def me(caller: SignedIn) -> s.Me:
     one = caller.session
+    with caller.db() as db:
+        now = db.execute("SELECT business_now() AS now").fetchone()
     return s.Me(
         name=one.name,
         email=one.email,
@@ -51,7 +54,23 @@ def me(caller: SignedIn) -> s.Me:
         business=one.business_name,
         currency=one.currency,
         is_demo=one.is_demo,
+        now=now["now"] if now else datetime.now(UTC),
     )
+
+
+@router.get("/team")
+def team(caller: SignedIn) -> list[s.Member]:
+    with caller.db() as db:
+        rows = accounts.members(db, caller.session.business)
+    return [s.Member(**row, is_you=row["id"] == caller.session.user) for row in rows]
+
+
+@router.delete("/team/{user}", status_code=204)
+def remove_member(user: UUID, caller: Owner) -> None:
+    """Ends somebody's access at once."""
+    with caller.db() as db:
+        name = accounts.remove_member(db, caller.session.business, user, caller.session.user)
+        events.note(db, caller.name, "removed", None, name=name)
 
 
 @router.post("/invites")

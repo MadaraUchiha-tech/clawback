@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { api, take } from "../api";
 import { day, money } from "../format";
 import { Failed, Loading, Slip, useTitle } from "../parts/bits";
-import { Paper } from "../parts/Paper";
+import { Paper, tabFor } from "../parts/Paper";
 
 /** What a supplier sees behind the link in the letter. No account, and nothing but this claim. */
 export function SharedClaim() {
@@ -42,7 +42,18 @@ export function SharedClaim() {
 	const claim = found.data;
 	return (
 		<main className="public">
-			<div className="desk" style={{ paddingTop: 18 }}>
+			{claim.is_demo ? (
+				<aside className="note" aria-label="About this demo">
+					You're looking at the supplier's side now. <Link to="/">Back to the restaurant</Link>
+				</aside>
+			) : (
+				claim.is_yours && (
+					<aside className="note" aria-label="About this page">
+						This is what your supplier sees. Only they can answer here, so your look doesn't count as opened.
+					</aside>
+				)
+			)}
+			<div className="desk checked" style={{ paddingTop: 18 }}>
 				<Paper
 					pages={claim.pages}
 					url={(page) => `/api/shared/${token}/pages/${page}`}
@@ -51,6 +62,7 @@ export function SharedClaim() {
 						page: problem.page ?? 0,
 						box: problem.box,
 						colour: "pink",
+						tab: tabFor([problem], claim.currency),
 					}))}
 					active={active}
 					choose={setActive}
@@ -77,6 +89,15 @@ export function SharedClaim() {
 								<Slip colour="pink" stub={money(problem.amount, claim.currency)}>
 									<strong>{problem.description ?? "The whole invoice"}</strong>
 									<p className="soft">{problem.text.charAt(0).toUpperCase() + problem.text.slice(1)}</p>
+									{problem.photo && (
+										<a href={`/api/shared/${token}/photos/${problem.photo}`} target="_blank" rel="noreferrer">
+											<img
+												className="proof large"
+												src={`/api/shared/${token}/photos/${problem.photo}`}
+												alt={`What was wrong with ${problem.description}`}
+											/>
+										</a>
+									)}
 								</Slip>
 							</div>
 						))}
@@ -89,7 +110,7 @@ export function SharedClaim() {
 									: `${claim.business} has closed this claim. There is nothing left to do.`}
 							</strong>
 						</Slip>
-					) : (
+					) : claim.is_yours ? null : (
 						<section className="stack">
 							{claim.answer && (
 								<p role="status">

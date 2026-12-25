@@ -1,17 +1,19 @@
 """What people rely on: the right claim for every invoice, whatever happens and in whatever order."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
 from uuid import UUID, uuid4
 
 import pytest
 from conftest import Restaurant
 
-from clawback import claims, invoices
+from clawback import claims, invoices, queries
 from clawback.errors import Conflict, Invalid, NotFound
-from clawback.invoices import InvoiceInput, LineInput
+from clawback.invoices import Arrived, InvoiceInput, LineInput
 
+NOW = datetime(2026, 6, 10, 14, 30, tzinfo=UTC)
+MIDNIGHT = datetime(2026, 6, 10, tzinfo=UTC)
 TOMATOES = ("TOM025", "PLUM TOMATOES 6KG", "4", "11.40")
 
 
@@ -51,8 +53,26 @@ def test_an_overcharge_becomes_a_claim_with_a_deadline(restaurant: Restaurant) -
     claim = restaurant.claim(invoice)
     assert claim is not None
     assert claim["amount"] == D("6.00")
-    created = restaurant.one("SELECT created_at FROM invoices WHERE id = %s", invoice)["created_at"]
-    assert claim["deadline"] - created == timedelta(hours=48)  # type: ignore[operator]
+
+
+@pytest.mark.parametrize(
+    ("printed", "ends"),
+    [
+        (NOW.date(), NOW + timedelta(hours=48)),  # photographed at the door
+        (NOW.date() - timedelta(days=9), MIDNIGHT - timedelta(days=8) + timedelta(hours=48)),  # found in a drawer
+        (NOW.date() + timedelta(days=30), NOW + timedelta(hours=48)),  # a date that was read or printed wrong
+    ],
+)
+def test_the_time_to_claim_runs_from_the_delivery(restaurant: Restaurant, printed: date, ends: datetime) -> None:
+    restaurant.add("HV-1", day=date(2026, 1, 2))
+    restaurant.agree("TOM025", "10.40", "2026-01-01")
+    invoice = restaurant.add("HV-2", day=printed)
+    with restaurant.tenant() as db:
+        db.execute("UPDATE invoices SET created_at = %s WHERE id = %s", [NOW, invoice])
+        invoices.recheck(db, invoice)
+    claim = restaurant.claim(invoice)
+    assert claim
+    assert claim["deadline"] == ends
 
 
 def test_a_price_rise_is_only_claimed_if_a_person_says_so(restaurant: Restaurant) -> None:
@@ -80,12 +100,18 @@ def test_counting_a_short_delivery(restaurant: Restaurant) -> None:
     invoice = restaurant.add()
     line = restaurant.one("SELECT id FROM lines WHERE invoice_id = %s", invoice)["id"]
     with restaurant.tenant() as db:
-        invoices.set_received(db, invoice, {line: D(3)}, "Asha")  # type: ignore[dict-item]
+        invoices.set_received(db, invoice, {line: Arrived(D(3), "damaged")}, "Asha")  # type: ignore[dict-item]
+        invoices.add_proof(db, invoice, line, b"photo", "Asha")  # type: ignore[arg-type]
+        assert queries.proof(db, invoice, line) == b"photo"  # type: ignore[arg-type]
     claim = restaurant.claim(invoice)
     assert claim
     assert claim["amount"] == D("11.40")
     with restaurant.tenant() as db:  # it was behind the door after all
-        invoices.set_received(db, invoice, {line: D(4)}, "Asha")  # type: ignore[dict-item]
+        invoices.set_received(db, invoice, {line: Arrived(D(4))}, "Asha")  # type: ignore[dict-item]
+        with pytest.raises(NotFound):
+            queries.proof(db, invoice, line)  # type: ignore[arg-type]
+        with pytest.raises(Invalid):
+            invoices.add_proof(db, invoice, line, b"photo", "Asha")  # type: ignore[arg-type]
     assert restaurant.claim(invoice) is None
 
 
@@ -216,11 +242,11 @@ def test_a_sent_claim_locks_its_invoice(restaurant: Restaurant) -> None:
     with restaurant.tenant() as db:
         subject, text = claims.send(db, claim["id"], "https://x.test", "Asha")  # type: ignore[arg-type]
     assert "GBP 2.00" in subject
-    assert "charged at 11.40 per box, but 10.40 was agreed (GBP 2.00)" in text
+    assert "charged at 11.40 per box, agreed at 10.40 since 1 January 2026 (GBP 2.00)" in text
     assert "https://x.test/c/" in text
     line = restaurant.one("SELECT id FROM lines WHERE invoice_id = %s", invoice)["id"]
     for change in (
-        lambda db: invoices.set_received(db, invoice, {line: D(0)}, "Ben"),  # type: ignore[dict-item]
+        lambda db: invoices.set_received(db, invoice, {line: Arrived(D(0))}, "Ben"),  # type: ignore[dict-item]
         lambda db: invoices.delete(db, invoice, "Ben"),
         lambda db: invoices.correct(db, invoice, 2, as_input(restaurant, invoice), "Ben"),
         lambda db: claims.send(db, claim["id"], "https://x.test", "Ben"),  # type: ignore[arg-type]
@@ -326,6 +352,24 @@ def test_a_claim_is_sent_once_even_if_two_people_press_the_button(restaurant: Re
 
     with ThreadPoolExecutor(6) as threads:
         assert sorted(threads.map(send, range(6))) == [False] * 5 + [True]
+
+
+def test_a_letter_that_never_left_can_be_taken_back(restaurant: Restaurant) -> None:
+    restaurant.add("HV-0")
+    restaurant.agree("TOM025", "10.40")
+    claim = restaurant.claim(restaurant.add("HV-1"))
+    assert claim
+    identity: UUID = claim["id"]  # type: ignore[assignment]
+    with restaurant.tenant() as db:
+        _, text = claims.send(db, identity, "https://x.test", "Asha")
+        claims.take_back(db, identity, "Asha")
+    with pytest.raises(NotFound):
+        claims.open_link(restaurant.pool, text.split("/c/")[1].split()[0])
+    with restaurant.tenant() as db:
+        claims.send(db, identity, "https://x.test", "Asha")
+        claims.opened(db, identity)
+        with pytest.raises(Conflict):
+            claims.take_back(db, identity, "Asha")
 
 
 def test_a_decision_about_something_that_is_gone(restaurant: Restaurant) -> None:

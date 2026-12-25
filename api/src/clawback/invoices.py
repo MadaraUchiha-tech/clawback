@@ -26,6 +26,7 @@ from .reading.invoice import Reading
 
 NEW_SUPPLIER = "this supplier is new"
 State = Literal["claimed", "asking", "dropped"]
+Shortage = Literal["missing", "damaged", "wrong", "poor"]
 
 
 @dataclass(slots=True)
@@ -143,28 +144,59 @@ def _replace_lines(db: Db, invoice: UUID, supplier: UUID, lines: list[LineInput]
                       product_id = (SELECT id FROM products WHERE id = %(product)s AND supplier_id = %(supplier)s),
                       unit = %(unit)s, quantity = %(quantity)s, price = %(price)s, discount = %(discount)s,
                       total = %(total)s, received = CASE WHEN received < %(quantity)s THEN received END,
-                      doubts = '[]'
+                      shortage = CASE WHEN received < %(quantity)s THEN shortage END, doubts = '[]'
                WHERE id = %(id)s AND invoice_id = %(invoice)s""",
             values,
         )
         if changed.rowcount != 1:
             raise NotFound("One of these lines isn't part of this invoice.")
+    _drop_proofs(db, invoice)
 
 
-def set_received(db: Db, invoice: UUID, counts: dict[UUID, Decimal | None], actor: str) -> None:
-    """What really arrived, counted at the door. None means all of it."""
+def _drop_proofs(db: Db, invoice: UUID) -> None:
+    db.execute(
+        "DELETE FROM proofs USING lines l WHERE l.id = proofs.line_id AND l.invoice_id = %s AND l.received IS NULL",
+        [invoice],
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Arrived:
+    count: Decimal | None  # None means all of it
+    shortage: Shortage | None = None
+
+
+def set_received(db: Db, invoice: UUID, counts: dict[UUID, Arrived], actor: str) -> None:
+    """What really arrived, counted at the door."""
     lock(db, invoice)
     _must_be_open(db, invoice)
-    for line, count in counts.items():
+    for line, arrived in counts.items():
         changed = db.execute(
-            """UPDATE lines SET received = CASE WHEN %(count)s::numeric >= quantity THEN NULL ELSE %(count)s END
+            """UPDATE lines SET received = CASE WHEN %(count)s::numeric < quantity THEN %(count)s END,
+                      shortage = CASE WHEN %(count)s::numeric < quantity THEN %(why)s END
                WHERE id = %(line)s AND invoice_id = %(invoice)s""",
-            {"count": count, "line": line, "invoice": invoice},
+            {"count": arrived.count, "why": arrived.shortage, "line": line, "invoice": invoice},
         )
         if changed.rowcount != 1:
             raise NotFound("One of these lines isn't part of this invoice.")
+    _drop_proofs(db, invoice)
     events.note(db, actor, "counted", invoice)
     recheck(db, invoice)
+
+
+def add_proof(db: Db, invoice: UUID, line: UUID, jpeg: bytes, actor: str) -> None:
+    """A photo of the damage. The supplier sees it next to the claim."""
+    lock(db, invoice)
+    _must_be_open(db, invoice)
+    added = db.execute(
+        """INSERT INTO proofs (line_id, business_id, jpeg)
+           SELECT id, business_id, %s FROM lines WHERE id = %s AND invoice_id = %s AND received IS NOT NULL
+           ON CONFLICT (line_id) DO UPDATE SET jpeg = excluded.jpeg""",
+        [jpeg, line, invoice],
+    )
+    if added.rowcount != 1:
+        raise Invalid("First say how much of this arrived.")
+    events.note(db, actor, "photographed", invoice)
 
 
 def decide(db: Db, problem: UUID, state: State, actor: str) -> None:
@@ -321,7 +353,7 @@ def recheck(db: Db, invoice: UUID) -> None:
     if amount > 0:
         db.execute(
             """INSERT INTO claims (business_id, supplier_id, invoice_id, amount, deadline)
-               SELECT i.business_id, i.supplier_id, i.id, %s, i.created_at + s.claim_hours * interval '1 hour'
+               SELECT i.business_id, i.supplier_id, i.id, %s, claim_deadline(i.created_at, i.day, s.claim_hours)
                FROM invoices i JOIN suppliers s ON s.id = i.supplier_id WHERE i.id = %s
                ON CONFLICT (invoice_id) DO UPDATE
                SET amount = excluded.amount, supplier_id = excluded.supplier_id, deadline = excluded.deadline""",
@@ -333,9 +365,10 @@ def recheck(db: Db, invoice: UUID) -> None:
 
 def _find_problems(db: Db, invoice: DictRow) -> list[Problem]:
     lines = db.execute(
-        """SELECT l.*, p.is_charge, p.unit AS known_unit, price.amount AS known, price.agreed
+        """SELECT l.*, p.is_charge, p.unit AS known_unit, price.amount AS known, price.agreed, price.starts
            FROM lines l JOIN products p ON p.id = l.product_id
-           LEFT JOIN LATERAL (SELECT amount, agreed FROM prices WHERE product_id = l.product_id AND starts <= %s
+           LEFT JOIN LATERAL (SELECT amount, agreed, starts FROM prices
+                              WHERE product_id = l.product_id AND starts <= %s
                               ORDER BY agreed DESC, starts DESC LIMIT 1) price ON true
            WHERE l.invoice_id = %s ORDER BY l.position""",
         [day_of(invoice), invoice["id"]],
@@ -349,6 +382,8 @@ def _find_problems(db: Db, invoice: DictRow) -> list[Problem]:
             unit=line["unit"],
             discount=line["discount"],
             received=line["received"],
+            shortage=line["shortage"],
+            agreed_since=line["starts"] if line["agreed"] else None,
             agreed=line["known"] if line["agreed"] else None,
             usual=None if line["agreed"] else line["known"],
             known_unit=line["known_unit"],

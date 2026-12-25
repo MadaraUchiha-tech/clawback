@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal as D
 
 import pytest
@@ -65,10 +65,8 @@ def test_changing_the_claim_window_moves_open_deadlines(restaurant: Restaurant) 
     restaurant.add("HV-1", ("TOM025", "PLUM TOMATOES 6KG", "2", "11.40"))
     with restaurant.tenant() as db:
         suppliers.change(db, restaurant.supplier, "Harbour & Vale", "a@b.test", 24, "Asha")
-    row = restaurant.one(
-        "SELECT c.deadline - i.created_at AS window FROM claims c JOIN invoices i ON i.id = c.invoice_id"
-    )
-    assert row["window"].total_seconds() == 24 * 3600  # type: ignore[attr-defined]
+    [claim] = restaurant.all("SELECT deadline FROM claims")
+    assert claim["deadline"] == datetime(2026, 12, 16, tzinfo=UTC), "a day after the end of 14 December"
 
 
 def test_supplier_names_are_unique(restaurant: Restaurant) -> None:

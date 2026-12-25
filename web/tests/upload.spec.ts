@@ -4,13 +4,13 @@ const SAMPLES = "../api/src/clawback/samples";
 
 test("papers are read by the real reader while you wait", async ({ page }) => {
 	await openDemo(page);
-	await page.getByRole("button", { name: /A credit note from Harbour/ }).click();
-	await page.getByRole("button", { name: /An invoice from Bell/ }).click();
+	await page.getByRole("button", { name: /Credit note from Harbour/ }).click();
+	await page.getByRole("button", { name: /Invoice from Bell/ }).click();
 	await expect(page.getByText("Reading every line").first()).toBeVisible();
 	await expect(slip(page, "Did Bell & Sons Butchers bill this delivery twice?")).toBeVisible({
 		timeout: 45_000,
 	});
-	await expect(page.getByText("£41.00 has come back so far")).toBeVisible({ timeout: 45_000 });
+	await expect(page.getByText("£41.00 back so far.")).toBeVisible({ timeout: 45_000 });
 });
 
 test("the same photo is only read once, and other files are refused politely", async ({ page }) => {

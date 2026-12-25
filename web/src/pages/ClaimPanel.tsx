@@ -2,18 +2,21 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, type Claim, type Invoice, type Letter, type Problem, take } from "../api";
-import { daysAgo, money, timeLeft } from "../format";
+import { day, daysAgo, money, timeLeft } from "../format";
 import { Dialog, Failed, Loading, Slip } from "../parts/bits";
-import { useAction, useCurrency, useDecision, useIsOwner } from "../parts/hooks";
+import { useSupplierPage } from "../parts/Guide";
+import { useAction, useCurrency, useDecision, useIsOwner, useMe } from "../parts/hooks";
 
 export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim }) {
 	const currency = useCurrency();
 	const owner = useIsOwner();
 	const [writing, setWriting] = useState(false);
 	const [stopping, setStopping] = useState(false);
-	const [letter, setLetter] = useState<Letter | null>(null);
+	const [reminder, setReminder] = useState<Letter | null>(null);
+	const page = useSupplierPage(claim);
 	const path = { params: { path: { claim: claim.id } } };
-	const chase = useAction((_: undefined) => take(api.POST("/api/claims/{claim}/chase", path)), setLetter);
+	const chase = useAction((_: undefined) => take(api.POST("/api/claims/{claim}/chase", path)), setReminder);
+	const takeBack = useAction((_: undefined) => take(api.POST("/api/claims/{claim}/take-back", path)));
 	const open = Number(claim.amount) - Number(claim.credited);
 	const left = timeLeft(claim.deadline);
 	const settled = claim.status === "settled";
@@ -27,14 +30,16 @@ export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim 
 		),
 		sent: (
 			<>
-				<strong>
-					{claim.supplier} got your claim {claim.sent_at && daysAgo(claim.sent_at)}
-				</strong>
+				<strong>Claim sent {claim.sent_at && daysAgo(claim.sent_at)}</strong>
 				<p className="soft">
 					{Number(claim.credited) > 0 && `${money(claim.credited, currency)} of it has come back. `}
-					{claim.answer === "accepted" && "They accepted it. "}
-					{claim.answer === "disputed" && "They don't agree. "}
-					{!claim.answer && Number(claim.credited) === 0 && "No answer yet. "}
+					{claim.answer === "accepted"
+						? `${claim.supplier} accepted it.`
+						: claim.answer === "disputed"
+							? `${claim.supplier} doesn't agree.`
+							: claim.opened_at
+								? `${claim.supplier} opened it on ${day(claim.opened_at)} and hasn't answered yet.`
+								: `${claim.supplier} hasn't opened it yet.`}
 				</p>
 				{claim.answer_text && <p>“{claim.answer_text}”</p>}
 			</>
@@ -56,14 +61,10 @@ export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim 
 		),
 	}[claim.status];
 
-	const stop = (
-		<button type="button" className="button" onClick={() => setStopping(true)}>
-			Stop claiming
-		</button>
-	);
+	const unseen = !claim.opened_at && !claim.answer && Number(claim.credited) === 0;
 	const actions = !owner ? undefined : claim.status === "open" ? (
 		<button type="button" className="button main" onClick={() => setWriting(true)}>
-			Write to the supplier
+			Send the claim
 		</button>
 	) : claim.status === "sent" ? (
 		<>
@@ -75,7 +76,9 @@ export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim 
 			>
 				Write a reminder
 			</button>
-			{stop}
+			<button type="button" className="button" onClick={() => setStopping(true)}>
+				Stop claiming
+			</button>
 		</>
 	) : undefined;
 
@@ -93,21 +96,30 @@ export function ClaimPanel({ invoice, claim }: { invoice: Invoice; claim: Claim 
 			>
 				{words}
 				{!owner && claim.status === "open" && <p>An owner has to send it.</p>}
-				<Failed error={chase.error} />
+				{claim.status === "sent" && page && (
+					<p className="row" style={{ gap: "4px 18px", marginTop: 6 }}>
+						<a href={page} target="_blank" rel="noreferrer">
+							See the supplier's page
+						</a>
+						{owner && unseen && (
+							<button
+								type="button"
+								className="link"
+								disabled={takeBack.busy}
+								onClick={() => takeBack.run(undefined)}
+							>
+								I didn't send it, take it back
+							</button>
+						)}
+					</p>
+				)}
+				<Failed error={chase.error ?? takeBack.error} />
 			</Slip>
-			{writing && (
-				<Send
-					claim={claim}
-					close={() => setWriting(false)}
-					sent={(finished) => {
-						setWriting(false);
-						setLetter(finished);
-					}}
-				/>
-			)}
-			{letter && (
-				<Dialog title="Your letter" close={() => setLetter(null)}>
-					<Deliver letter={letter} />
+			{writing && <Send claim={claim} close={() => setWriting(false)} />}
+			{reminder && (
+				<Dialog title={`Reminder for ${claim.supplier}`} close={() => setReminder(null)}>
+					<Deliver letter={reminder} />
+					<Text letter={reminder} />
 				</Dialog>
 			)}
 			{stopping && <Stop claim={claim} close={() => setStopping(false)} />}
@@ -146,41 +158,74 @@ function Claimed({ problem, invoice, locked }: { problem: Problem; invoice: Invo
 	);
 }
 
-function Send({ claim, close, sent }: { claim: Claim; close: () => void; sent: (letter: Letter) => void }) {
+/** The letter before and after it's finished. It leaves from the person's own mailbox, where suppliers know the sender
+ *  and can reply. */
+function Send({ claim, close }: { claim: Claim; close: () => void }) {
+	const isDemo = useMe().data?.is_demo;
 	const path = { params: { path: { claim: claim.id } } };
+	const [finished, setFinished] = useState<Letter | null>(null);
 	const draft = useQuery({
-		queryKey: ["letter", claim.id],
+		queryKey: ["letter", claim.id, "draft"],
 		queryFn: () => take(api.GET("/api/claims/{claim}/letter", path)),
+		enabled: !finished,
 		staleTime: 0,
 	});
-	const send = useAction((_: undefined) => take(api.POST("/api/claims/{claim}/send", path)), sent);
+	const send = useAction(async (how: "mail" | "copy" | "demo") => {
+		const letter = await take(api.POST("/api/claims/{claim}/send", path));
+		setFinished(letter);
+		if (how === "mail") window.location.href = mailto(letter);
+		// Some browsers don't allow this so long after the click. The dialog still has its own button for it.
+		if (how === "copy") await copy(letter).catch(() => {});
+	});
+	const letter = finished ?? draft.data;
+	const button = (how: "mail" | "copy" | "demo", text: string, look: string) => (
+		<button type="button" className={look} disabled={send.busy} onClick={() => send.run(how)}>
+			{text}
+		</button>
+	);
 	return (
 		<Dialog title={`Claim from ${claim.supplier}`} close={close}>
-			{draft.data ? (
+			{draft.error && !finished && <Failed error={draft.error} />}
+			{!letter && !draft.error && <Loading rows={2} />}
+			{letter && finished && (isDemo ? <DemoDelivery claim={claim} /> : <Deliver letter={finished} />)}
+			{letter && !finished && (
 				<>
 					<p className="soft">
-						This is what {claim.supplier} will read. We add a link where they see the marked invoice and can
-						answer. After this step the numbers can't change any more.
+						Once you send it, the amounts are fixed. We add a link where {claim.supplier} sees the marked
+						invoice and can answer.
 					</p>
-					<Text letter={draft.data} />
 					<div className="row">
-						<button
-							type="button"
-							className="button main"
-							disabled={send.busy}
-							onClick={() => send.run(undefined)}
-						>
-							Finish the claim
-						</button>
+						{isDemo ? (
+							button("demo", "Send the claim", "button main")
+						) : (
+							<>
+								{button("mail", "Send with my email", "button main")}
+								{button("copy", "Copy the letter instead", "button")}
+							</>
+						)}
 					</div>
 					<Failed error={send.error} />
 				</>
-			) : draft.error ? (
-				<Failed error={draft.error} />
-			) : (
-				<Loading rows={2} />
 			)}
+			{letter && <Text letter={letter} />}
 		</Dialog>
+	);
+}
+
+function DemoDelivery({ claim }: { claim: Claim }) {
+	const page = useSupplierPage({ ...claim, status: "sent" });
+	return (
+		<>
+			<p>
+				The claim counts as sent now. {claim.supplier} is made up, so no email leaves the demo. You can play
+				their part instead.
+			</p>
+			<div className="row">
+				<a className="button main" href={page}>
+					Answer as the supplier
+				</a>
+			</div>
+		</>
 	);
 }
 
@@ -194,29 +239,37 @@ function Text({ letter }: { letter: Letter }) {
 	);
 }
 
-/** Letters go out from the person's own mailbox, where suppliers know the sender and can reply. */
+const mailto = (letter: Letter) =>
+	`mailto:${letter.to ?? ""}?subject=${encodeURIComponent(letter.subject)}&body=${encodeURIComponent(letter.text)}`;
+
+const copy = (letter: Letter) => navigator.clipboard.writeText(`${letter.subject}\n\n${letter.text}`);
+
 function Deliver({ letter }: { letter: Letter }) {
 	const [copied, setCopied] = useState(false);
-	const mail = `mailto:${letter.to ?? ""}?subject=${encodeURIComponent(letter.subject)}&body=${encodeURIComponent(letter.text)}`;
-	const copy = async () => {
-		await navigator.clipboard.writeText(`${letter.subject}\n\n${letter.text}`);
-		setCopied(true);
-	};
 	return (
 		<>
 			<p>
-				<strong>One step left: send it from your own mailbox.</strong>{" "}
+				<strong>Now send this letter from your own mailbox.</strong>{" "}
 				<span className="soft">
 					{letter.to
 						? `It goes to ${letter.to}.`
-						: "You haven't saved an email address for this supplier yet."}
+						: "There is no email address for this supplier yet. You can save one under Suppliers."}
 				</span>
 			</p>
 			<div className="row">
-				<a className="button main" href={mail}>
+				<a className="button main" href={mailto(letter)}>
 					Open in my email
 				</a>
-				<button type="button" className="button" onClick={copy}>
+				<button
+					type="button"
+					className="button"
+					onClick={() =>
+						copy(letter).then(
+							() => setCopied(true),
+							() => setCopied(false),
+						)
+					}
+				>
 					{copied ? "Copied" : "Copy the letter"}
 				</button>
 				{typeof navigator.share === "function" && (
@@ -229,7 +282,6 @@ function Deliver({ letter }: { letter: Letter }) {
 					</button>
 				)}
 			</div>
-			<Text letter={letter} />
 		</>
 	);
 }

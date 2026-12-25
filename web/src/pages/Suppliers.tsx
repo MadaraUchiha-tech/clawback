@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, type Schemas, take } from "../api";
-import { day, money, price, today, typed } from "../format";
+import { day, money, price, today, typed, unitWord } from "../format";
 import { CouldNotLoad, Dialog, Failed, Loading, useTitle } from "../parts/bits";
 import { useAction, useCurrency, useIsOwner } from "../parts/hooks";
 import { PriceChart } from "../parts/PriceChart";
@@ -19,7 +19,7 @@ export function Suppliers() {
 	if (list.error) return <CouldNotLoad error={list.error} again={list.refetch} />;
 	if (!list.data) return <Loading />;
 	return (
-		<div className="stack" style={{ gap: 22 }}>
+		<div className="stack list">
 			<div className="row apart">
 				<h1>Suppliers</h1>
 				{owner && (
@@ -43,9 +43,9 @@ export function Suppliers() {
 								<th>Supplier</th>
 								<th className="right">Invoices</th>
 								<th className="right">With a claim</th>
-								<th className="right wide-only">Billed</th>
-								<th className="right">Claimed</th>
-								<th className="right wide-only">Came back</th>
+								<th className="right">To claim</th>
+								<th className="right wide-only">Claimed</th>
+								<th className="right wide-only">Back</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -58,8 +58,8 @@ export function Suppliers() {
 									</td>
 									<td className="right">{one.invoices}</td>
 									<td className="right">{one.with_claims}</td>
-									<td className="right wide-only">{money(one.billed, currency)}</td>
-									<td className="right">{money(one.claimed, currency)}</td>
+									<td className="right">{Number(one.to_send) > 0 && money(one.to_send, currency)}</td>
+									<td className="right wide-only">{money(one.claimed, currency)}</td>
 									<td className="right wide-only">{money(one.credited, currency)}</td>
 								</tr>
 							))}
@@ -117,9 +117,8 @@ export function SupplierPage() {
 	if (found.error) return <CouldNotLoad error={found.error} again={found.refetch} />;
 	if (!found.data) return <Loading />;
 	const one = found.data;
-	const share = one.invoices > 0 ? Math.round((one.with_claims / one.invoices) * 100) : 0;
 	return (
-		<div className="stack wide">
+		<div className="stack wide list">
 			<header className="stack">
 				<div className="row apart">
 					<h1>{one.name}</h1>
@@ -135,11 +134,9 @@ export function SupplierPage() {
 					)}
 				</div>
 				<p className="soft" style={{ fontSize: 17, maxWidth: "70ch" }}>
-					{one.invoices === 0
-						? "No invoices yet."
-						: one.with_claims === 0
-							? `Nothing to claim on ${one.invoices === 1 ? "one invoice" : `${one.invoices} invoices`} so far.`
-							: `${one.with_claims} of ${one.invoices} invoices had something to claim (${share}%). You claimed ${money(one.claimed, currency)}, and ${money(one.credited, currency)} came back.`}{" "}
+					{record(one)} {Number(one.to_send) > 0 && `${money(one.to_send, currency)} is ready to claim. `}
+					{Number(one.claimed) > 0 &&
+						`You claimed ${money(one.claimed, currency)}, and ${money(one.credited, currency)} came back. `}
 					You have {one.claim_hours} hours after a delivery to claim.
 				</p>
 			</header>
@@ -175,7 +172,7 @@ export function SupplierPage() {
 												{product.name}
 											</button>
 										</td>
-										<td className="wide-only">{product.unit?.toLowerCase()}</td>
+										<td className="wide-only">{unitWord(product.unit)}</td>
 										<td className="right">
 											{product.known_price
 												? price(product.known_price)
@@ -207,6 +204,22 @@ export function SupplierPage() {
 		</div>
 	);
 }
+
+/** How often something was wrong. A percentage of three invoices would say more than anybody knows. */
+function record({ invoices, with_claims }: Detail): string {
+	if (invoices === 0) return "No invoices yet.";
+	const some = invoices === 1 ? "one invoice" : `${invoices} invoices`;
+	if (with_claims === 0) return `Nothing to claim on ${some} so far.`;
+	if (invoices === 1) return "The only invoice so far had something to claim.";
+	if (with_claims === invoices) return `All ${invoices} invoices had something to claim.`;
+	const share = invoices >= 10 ? ` (${Math.round((with_claims / invoices) * 100)}%)` : "";
+	return `${with_claims} of ${invoices} invoices had something to claim${share}.`;
+}
+
+const perUnit = (unit: string | null) => {
+	const word = unitWord(unit);
+	return word === "each" ? " each" : word && ` per ${word}`;
+};
 
 const isHigher = (product: Row) =>
 	product.last_price != null &&
@@ -399,7 +412,7 @@ function Agree({ row }: { row: Row }) {
 		>
 			<div className="fields">
 				<label className="field">
-					Agreed price{row.unit ? ` per ${row.unit.toLowerCase()}` : ""}
+					Agreed price{perUnit(row.unit)}
 					<input
 						required
 						inputMode="decimal"

@@ -85,6 +85,7 @@ export function Review(props: {
 		(row) => !row.description.trim() || typed(row.quantity) == null || typed(row.total) == null,
 	);
 	const invalid = incomplete || rows.length === 0 || typed(total) == null;
+	const unsure = invoice.lines.some((line) => line.doubts.length > 0);
 	const hasDiscounts = rows.some((row) => row.discount !== "");
 
 	return (
@@ -98,17 +99,17 @@ export function Review(props: {
 			}}
 		>
 			<header className="stack" style={{ gap: 8 }}>
-				<h1>Does this match the paper?</h1>
-				{invoice.doubts.length > 0 ? (
-					<ul className="soft">
+				<h1>Check the numbers</h1>
+				<p className="soft">
+					{unsure && "Look at the yellow boxes. "}Type what is printed on the invoice, even if the supplier
+					got it wrong. We find the mistakes.
+				</p>
+				{invoice.doubts.length > 0 && (
+					<ul>
 						{invoice.doubts.map((doubt) => (
 							<li key={doubt}>{doubt.charAt(0).toUpperCase() + doubt.slice(1)}.</li>
 						))}
 					</ul>
-				) : (
-					<p className="soft">
-						Type what the paper says, even if the supplier got it wrong. We find the mistakes.
-					</p>
 				)}
 			</header>
 
@@ -215,10 +216,10 @@ export function Review(props: {
 			<div className="stack" aria-live="polite">
 				<p>
 					{Math.abs(difference) < 0.005
-						? `The lines add up to ${money(added.toFixed(2), currency)}, like the paper says.`
-						: `The lines add up to ${money(added.toFixed(2), currency)}, but the paper says ${money(printed, currency)}. ${
+						? `The lines add up to ${money(added.toFixed(2), currency)}, like the invoice says.`
+						: `The lines add up to ${money(added.toFixed(2), currency)}, but the invoice says ${money(printed, currency)}. ${
 								difference > 0
-									? "Is a line missing here? If the paper itself adds up wrong, save it, and the difference is claimed."
+									? "Is a line missing here? If the supplier added it up wrong, save it, and the difference is claimed."
 									: "Is a number wrong?"
 							}`}
 				</p>
@@ -230,7 +231,7 @@ export function Review(props: {
 				<Failed error={save.error} />
 				<div className="row">
 					<button type="submit" className="button main" disabled={save.busy}>
-						{save.busy ? "Saving" : "This is what the paper says"}
+						{save.busy ? "Saving" : "Yes, this matches the invoice"}
 					</button>
 					{invoice.status !== "review" && (
 						<button type="button" className="button" onClick={done}>
@@ -299,7 +300,7 @@ function LineEditor(props: {
 				<td>{numeric("price", "Price")}</td>
 				{hasDiscounts && <td>{numeric("discount", "Less %")}</td>}
 				<td>{numeric("total", "Total", true)}</td>
-				<td>
+				<td className="remove">
 					<button
 						type="button"
 						className="link soft"
@@ -315,7 +316,7 @@ function LineEditor(props: {
 				<tr className="why">
 					<td colSpan={7}>
 						{wrong &&
-							`${count(quantity)} × ${price(unitPrice)} is ${(Number(quantity) * Number(unitPrice) * (1 - Number(typed(row.discount) ?? 0) / 100)).toFixed(2)}, not ${price(total)}. Which number does the paper show differently? If none, leave it. `}
+							`${count(quantity)} × ${price(unitPrice)} is ${(Number(quantity) * Number(unitPrice) * (1 - Number(typed(row.discount) ?? 0) / 100)).toFixed(2)}, not ${price(total)}. Is one of them different on the invoice? If not, leave it. `}
 						{same && row.product && (
 							<>
 								{same.charAt(0).toUpperCase() + same.slice(1)}{" "}

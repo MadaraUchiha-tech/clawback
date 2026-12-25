@@ -31,8 +31,8 @@ def main() -> None:
     options = parser.parse_args()
 
     if options.command == "openapi":
-        nowhere = Settings(database_url="postgresql://")
-        print(json.dumps(create_app(nowhere).openapi(), indent=1))
+        nowhere = create_app(Settings(database_url=""), open_pool("", connect=False))
+        print(json.dumps(nowhere.openapi(), indent=1))
         return
     set_up_logs()
     settings = Settings.from_env()

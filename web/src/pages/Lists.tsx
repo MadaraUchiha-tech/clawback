@@ -38,7 +38,7 @@ export function Invoices() {
 	});
 	const cards = list.data?.pages.flat() ?? [];
 	return (
-		<div className="stack" style={{ gap: 22 }}>
+		<div className="stack list">
 			<h1>Invoices</h1>
 			<div className="row apart">
 				<input
@@ -147,26 +147,27 @@ export function Invoices() {
 function Result({ card, currency }: { card: Card; currency: string }) {
 	if (card.status === "review") return <span className="mark">To check</span>;
 	if (card.status === "copy") return <span className="mark none">Copy</span>;
-	if (card.is_credit) return <span className="mark green">Credit note</span>;
+	if (card.is_credit) return <span className="mark outline green">Credit note</span>;
 	if (card.claim_status === "settled")
-		return <span className="mark green">{money(card.claim_amount, currency)} came back</span>;
+		return <span className="mark outline green">{money(card.claim_amount, currency)} back</span>;
 	if (card.claim_status === "closed") return <span className="mark none">Claim stopped</span>;
+	if (card.claim_status === "sent")
+		return <span className="mark outline pink">{money(card.claim_amount, currency)} claimed</span>;
 	if (card.claim_amount)
-		return (
-			<span className="mark pink">
-				{money(card.claim_amount, currency)} {card.claim_status === "sent" ? "claimed" : "to claim"}
-			</span>
-		);
+		return <span className="mark pink">{money(card.claim_amount, currency)} to claim</span>;
 	if (card.problems > 0) return <span className="mark yellow">Your decision</span>;
 	return <span className="mark none">Fine</span>;
 }
 
-const STATES: Record<Claim["status"], { name: string; colour: string }> = {
-	open: { name: "To send", colour: "pink" },
-	sent: { name: "Waiting", colour: "pink" },
-	settled: { name: "Money back", colour: "green" },
-	closed: { name: "Stopped", colour: "none" },
-};
+/** Filled if a person has something to do, outlined if not. */
+function State({ claim }: { claim: Claim }) {
+	if (claim.status === "open") return <span className="mark pink">To send</span>;
+	if (claim.status === "settled") return <span className="mark outline green">Money back</span>;
+	if (claim.status === "closed") return <span className="mark none">Stopped</span>;
+	if (claim.answer === "disputed") return <span className="mark pink">Not agreed</span>;
+	const news = claim.answer === "accepted" ? "Accepted" : claim.opened_at ? "Opened" : "Sent";
+	return <span className="mark outline pink">{news}</span>;
+}
 
 export function Claims() {
 	useTitle("Claims");
@@ -177,7 +178,7 @@ export function Claims() {
 	const sum = (pick: (claim: Claim) => number) =>
 		money(claims.data.reduce((total, claim) => total + pick(claim), 0).toFixed(2), currency);
 	return (
-		<div className="stack" style={{ gap: 22 }}>
+		<div className="stack list">
 			<h1>Claims</h1>
 			{claims.data.length === 0 ? (
 				<div className="empty">
@@ -189,9 +190,8 @@ export function Claims() {
 			) : (
 				<>
 					<p className="soft" style={{ fontSize: 17 }}>
-						You found {sum((claim) => Number(claim.amount))} in {claims.data.length}{" "}
-						{claims.data.length === 1 ? "claim" : "claims"}. {sum((claim) => Number(claim.credited))} came
-						back.
+						{claims.data.length === 1 ? "One claim" : `${claims.data.length} claims`} for{" "}
+						{sum((claim) => Number(claim.amount))}. {sum((claim) => Number(claim.credited))} back so far.
 					</p>
 					<div className="scroll">
 						<table className="table">
@@ -201,8 +201,8 @@ export function Claims() {
 									<th>Invoice</th>
 									<th className="wide-only">Date</th>
 									<th>State</th>
-									<th className="right">Came back</th>
-									<th className="right">Claimed</th>
+									<th className="right">Back</th>
+									<th className="right">Amount</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -216,9 +216,7 @@ export function Claims() {
 										<td>{claim.number}</td>
 										<td className="wide-only">{day(claim.day)}</td>
 										<td>
-											<span className={`mark ${STATES[claim.status].colour}`}>
-												{STATES[claim.status].name}
-											</span>
+											<State claim={claim} />
 										</td>
 										<td className="right">{Number(claim.credited) > 0 && money(claim.credited, currency)}</td>
 										<td className="right">{money(claim.amount, currency)}</td>

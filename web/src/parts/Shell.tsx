@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 import { api, type Me, take } from "../api";
+import { Guide } from "./Guide";
 import { useAction, useInbox } from "./hooks";
 import { AddInvoice, UploadProvider } from "./uploads";
 
@@ -20,7 +21,7 @@ export function Shell({ me }: { me: Me }) {
 			<div className="shell">
 				<Rail me={me} />
 				<div>
-					{me.is_demo && <DemoNote />}
+					{me.is_demo && <Guide />}
 					<main id="content">
 						<Outlet />
 					</main>
@@ -63,11 +64,14 @@ function Rail({ me }: { me: Me }) {
 					</NavLink>
 				))}
 			</nav>
-			<div style={{ marginTop: 18, display: "grid" }}>
+			<div className="add">
 				<AddInvoice className="button main">Add an invoice</AddInvoice>
 			</div>
 			<div className="who">
-				<span>{me.business}</span>
+				<span className="wide-only">{me.business}</span>
+				<Link to="/team" className="phone-only">
+					Team
+				</Link>
 				<button type="button" className="link" onClick={() => signOut.run(undefined)} disabled={signOut.busy}>
 					{me.is_demo ? "Leave the demo" : "Sign out"}
 				</button>
@@ -99,14 +103,5 @@ function Tabs() {
 				</NavLink>
 			))}
 		</nav>
-	);
-}
-
-function DemoNote() {
-	return (
-		<aside className="demo-note" aria-label="About this demo">
-			You're trying a made-up restaurant. Do whatever you like, it disappears after three hours.{" "}
-			<Link to="/register">Create your own account</Link>
-		</aside>
 	);
 }

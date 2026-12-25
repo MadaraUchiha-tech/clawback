@@ -1,0 +1,97 @@
+{
+ "supplier": "Harbour & Vale Provisions",
+ "number": "HV-207915",
+ "day": "2026-11-25",
+ "is_credit": false,
+ "goods": "276.28",
+ "tax": "0.00",
+ "total": "276.28",
+ "doubts": [],
+ "text": "Harbour & Vale Provisions Invoice no. INVOICE HV-207915\nUnit 7, Dockside Trading Estate Date 25/11/2026\naccounts@harbourvale.example Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nCode Description Qty UOM Unit Total\nCHKBR5 CHICKEN BRST SKNLS 5KG 3 CS 31.20 93.60\nTOM025 TOMS PLUM ITAL 6KG BX 3 BX 10.95 32.85\nFLR16T FLOUR 00 CAPUTO 15KG 2 SK 21.75 43.50\nSALMFS SALMON FILLET SIDE C/W 5.940 KG 17.90 106.33\nGoods 276.28\nVAT 0.00\nTOTAL GBP 276.28\nShortages must be notified within 24 hours of delivery.",
+ "lines": [
+  {
+   "description": "CHICKEN BRST SKNLS 5KG",
+   "code": "CHKBR5",
+   "quantity": "3",
+   "unit": "CS",
+   "price": "31.20",
+   "discount": null,
+   "total": "93.60",
+   "doubts": [],
+   "box": [
+    171.0,
+    272.0,
+    948.0,
+    317.0,
+    946.0,
+    343.0,
+    169.0,
+    297.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "TOMS PLUM ITAL 6KG",
+   "code": "TOM025",
+   "quantity": "3",
+   "unit": "BX",
+   "price": "10.95",
+   "discount": null,
+   "total": "32.85",
+   "doubts": [],
+   "box": [
+    167.0,
+    310.0,
+    946.0,
+    353.0,
+    946.0,
+    379.0,
+    165.0,
+    334.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "FLOUR 00 CAPUTO 15KG",
+   "code": "FLR16T",
+   "quantity": "2",
+   "unit": "SK",
+   "price": "21.75",
+   "discount": null,
+   "total": "43.50",
+   "doubts": [],
+   "box": [
+    162.0,
+    347.0,
+    944.0,
+    391.0,
+    943.0,
+    416.0,
+    161.0,
+    372.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "SALMON FILLET SIDE C/W",
+   "code": "SALMFS",
+   "quantity": "5.940",
+   "unit": "KG",
+   "price": "17.90",
+   "discount": null,
+   "total": "106.33",
+   "doubts": [],
+   "box": [
+    159.0,
+    385.0,
+    942.0,
+    427.0,
+    941.0,
+    452.0,
+    158.0,
+    410.0
+   ],
+   "page": 0
+  }
+ ]
+}

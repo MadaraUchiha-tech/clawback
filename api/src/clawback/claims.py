@@ -41,14 +41,14 @@ def _claim(db: Db, claim: UUID) -> DictRow:
     return {**row, "number": invoice["number"] or "without a number", "day": day_of(invoice)}
 
 
-def letter(db: Db, claim: UUID, origin: str) -> Letter:
+def letter(db: Db, claim: UUID, origin: str, sender: str) -> Letter:
     """What the claim says. Before it's sent, this is a draft without the supplier's link."""
     row = _claim(db, claim)
     link = db.execute("SELECT token FROM claim_links WHERE claim_id = %s", [claim]).fetchone()
-    return _compose(db, row, f"{origin}/c/{link['token']}" if link else None)
+    return _compose(db, row, f"{origin}/c/{link['token']}" if link else None, sender)
 
 
-def _compose(db: Db, row: DictRow, link: str | None) -> Letter:
+def _compose(db: Db, row: DictRow, link: str | None, sender: str) -> Letter:
     problems = db.execute(
         """SELECT p.kind, p.amount, p.detail, l.description, l.unit
            FROM problems p LEFT JOIN lines l ON l.id = p.line_id
@@ -58,21 +58,62 @@ def _compose(db: Db, row: DictRow, link: str | None) -> Letter:
     if twice := [problem for problem in problems if problem["kind"] == "twice"]:
         problems = twice
     explained = [(p["description"], letters.explain(p["kind"], p["detail"], p["unit"]), p["amount"]) for p in problems]
-    return letters.claim(row["business"], row["currency"], row["number"], row["day"], explained, row["amount"], link)
+    short = [problem for problem in problems if problem["kind"] == "short"]
+    basis = "the delivery" if short == problems else "our agreed prices" if not short else "our prices and the delivery"
+    return letters.claim(
+        row["business"], row["currency"], row["number"], row["day"], explained, row["amount"], link, sender, basis
+    )
 
 
 def send(db: Db, claim: UUID, origin: str, actor: str) -> Letter:
-    """Fixes the claim as it is and gives the supplier a page of its own. The person sends the letter."""
+    """Fixes the claim as it is and gives the supplier a page of its own.
+
+    The letter itself leaves from the person's own mailbox. If it didn't after all, ``take_back`` undoes this.
+    """
     row = _claim(db, claim)
     if row["status"] != "open":
         raise Conflict("This claim has already been sent.")
     token = secrets.token_urlsafe(18)
     db.execute("INSERT INTO claim_links VALUES (%s, %s, %s, now() + %s)", [token, row["business_id"], claim, LINK])
-    subject, text = _compose(db, row, f"{origin}/c/{token}")
-    db.execute("UPDATE claims SET status = 'sent', sent_at = now(), message = %s WHERE id = %s", [text, claim])
+    subject, text = _compose(db, row, f"{origin}/c/{token}", actor)
+    db.execute("UPDATE claims SET status = 'sent', sent_at = business_now(), message = %s WHERE id = %s", [text, claim])
     events.note(db, actor, "sent", row["invoice_id"], amount=str(row["amount"]))
     _refresh(db, claim)  # a credit may have come before the claim did
     return subject, text
+
+
+def take_back(db: Db, claim: UUID, actor: str) -> UUID:
+    """The letter was never sent. The claim is open again and its link stops working. Gives the invoice."""
+    row = _claim(db, claim)
+    if row["status"] != "sent":
+        raise Conflict("This claim isn't waiting for an answer.")
+    if row["opened_at"] or row["answer"]:
+        raise Conflict("The supplier has already seen this claim. You can stop claiming it instead.")
+    if row["remaining"] != row["amount"]:
+        raise Conflict("Part of this claim has already come back.")
+    changed = db.execute(
+        """UPDATE claims SET status = 'open', sent_at = NULL, chased_at = NULL, message = NULL
+           WHERE id = %s AND opened_at IS NULL""",
+        [claim],
+    )
+    if changed.rowcount != 1:  # opened at this very moment
+        raise Conflict("The supplier has already seen this claim. You can stop claiming it instead.")
+    db.execute("DELETE FROM claim_links WHERE claim_id = %s", [claim])
+    events.note(db, actor, "taken_back", row["invoice_id"])
+    invoice: UUID = row["invoice_id"]
+    return invoice
+
+
+def opened(db: Db, claim: UUID) -> None:
+    """The supplier looks at the claim. Only the first time counts."""
+    row = db.execute(
+        """UPDATE claims c SET opened_at = business_now() FROM suppliers s
+           WHERE c.id = %s AND s.id = c.supplier_id AND c.opened_at IS NULL AND c.status = 'sent'
+           RETURNING c.invoice_id, s.name""",
+        [claim],
+    ).fetchone()
+    if row:
+        events.note(db, row["name"], "opened", row["invoice_id"])
 
 
 def chase(db: Db, claim: UUID, origin: str, actor: str) -> Letter:
@@ -81,11 +122,11 @@ def chase(db: Db, claim: UUID, origin: str, actor: str) -> Letter:
         raise Conflict("Only claims that are waiting for a credit can be chased.")
     token = one(db, "SELECT token FROM claim_links WHERE claim_id = %s", [claim])["token"]
     url = f"{origin}/c/{token}"
-    db.execute("UPDATE claims SET chased_at = now() WHERE id = %s", [claim])
+    db.execute("UPDATE claims SET chased_at = business_now() WHERE id = %s", [claim])
     db.execute("UPDATE claim_links SET expires_at = now() + %s WHERE claim_id = %s", [LINK, claim])
     events.note(db, actor, "chased", row["invoice_id"])
     return letters.reminder(
-        row["business"], row["currency"], row["number"], row["sent_at"].date(), row["remaining"], url
+        row["business"], row["currency"], row["number"], row["sent_at"].date(), row["remaining"], url, actor
     )  # fmt: skip
 
 
@@ -195,7 +236,7 @@ def answer(db: Db, claim: UUID, said: Answer, text: str) -> None:
     if row["status"] != "sent":
         raise Conflict("This claim is finished, so there is nothing left to answer.")
     db.execute(
-        "UPDATE claims SET answer = %s, answer_text = %s, answered_at = now() WHERE id = %s",
+        "UPDATE claims SET answer = %s, answer_text = %s, answered_at = business_now() WHERE id = %s",
         [said, text or None, claim],
     )
     events.note(db, row["supplier"], said, row["invoice_id"], text=text)

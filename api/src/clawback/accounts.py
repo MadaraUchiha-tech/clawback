@@ -12,9 +12,10 @@ from uuid import UUID
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from psycopg.errors import UniqueViolation
+from psycopg.rows import DictRow
 
 from .db import Db, Pool, one
-from .errors import Conflict, NotFound, NotSignedIn, TooMany
+from .errors import Conflict, Invalid, NotAllowed, NotFound, NotSignedIn, TooMany
 
 SESSION = timedelta(days=30)
 INVITE = timedelta(days=7)
@@ -90,6 +91,35 @@ def start_session(db: Db, user: UUID, business: UUID, lasts: timedelta = SESSION
     token = secrets.token_urlsafe(32)
     db.execute("INSERT INTO sessions VALUES (%s, %s, %s, now() + %s)", [_digest(token), user, business, lasts])
     return token
+
+
+def members(db: Db, business: UUID) -> list[DictRow]:
+    return db.execute(
+        """SELECT u.id, u.name, u.email, m.role FROM members m JOIN users u ON u.id = m.user_id
+           WHERE m.business_id = %s ORDER BY m.role, lower(u.name)""",
+        [business],
+    ).fetchall()
+
+
+def remove_member(db: Db, business: UUID, user: UUID, by: UUID) -> str:
+    """Ends somebody's access at once, on all their devices. What they did stays in the history. Gives the name."""
+    if user == by:
+        raise Invalid("You can't remove yourself. Another owner can.")
+    # One at a time, or two owners could remove each other at the same moment and leave nobody.
+    db.execute("SELECT 1 FROM businesses WHERE id = %s FOR NO KEY UPDATE", [business])
+    if not db.execute(
+        "SELECT 1 FROM members WHERE business_id = %s AND user_id = %s AND role = 'owner'", [business, by]
+    ).fetchone():
+        raise NotAllowed("Only an owner can do this.")
+    row = db.execute(
+        """DELETE FROM members m USING users u WHERE m.business_id = %s AND m.user_id = %s AND u.id = m.user_id
+           RETURNING u.name""",
+        [business, user],
+    ).fetchone()
+    if not row:
+        raise NotFound("This person isn't on your team.")
+    db.execute("DELETE FROM sessions WHERE user_id = %s AND business_id = %s", [user, business])
+    return str(row["name"])
 
 
 def session(pool: Pool, token: str | None) -> Session:

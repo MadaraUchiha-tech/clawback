@@ -35,6 +35,7 @@
 }
 body {
 	margin: 0;
+	overflow-x: clip;
 }
 h1,
 h2,
@@ -284,10 +285,35 @@ main {
 	max-width: 1240px;
 	padding: 34px 40px 80px;
 }
-.demo-note {
-	padding: 9px 40px;
+.guide,
+.note {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 2px 24px;
+	padding: 10px 40px;
+	min-height: 44px;
 	background: var(--carbon-up);
-	font-size: 14.5px;
+	font-size: 15px;
+}
+.note {
+	justify-content: flex-start;
+	gap: 2px 8px;
+	padding: 10px 16px;
+	border-radius: 6px;
+}
+.phone-only {
+	display: none;
+}
+.rail .add {
+	margin-top: 18px;
+	display: grid;
+}
+.list {
+	max-width: 960px;
+}
+.stack.list:not(.wide) {
+	gap: 22px;
 }
 .tabs {
 	display: none;
@@ -331,6 +357,13 @@ main {
 	right: -2px;
 	width: 4px;
 	background: radial-gradient(circle at 2px 5px, var(--carbon) 1.9px, transparent 2.1px) 0 0 / 4px 10px;
+}
+.stub img {
+	width: 100%;
+	height: 76px;
+	object-fit: cover;
+	object-position: top;
+	border-radius: 3px;
 }
 .stub small {
 	font-size: 13.5px;
@@ -454,6 +487,17 @@ main {
 .mark.green {
 	background: var(--green);
 }
+.mark.outline {
+	background: none;
+	color: var(--text);
+	box-shadow: inset 0 0 0 1.5px var(--soft);
+}
+.mark.outline.pink {
+	box-shadow: inset 0 0 0 1.5px var(--pink);
+}
+.mark.outline.green {
+	box-shadow: inset 0 0 0 1.5px var(--green);
+}
 .mark.none {
 	background: none;
 	color: var(--soft);
@@ -495,14 +539,25 @@ main {
 	stroke-width: 3;
 	cursor: pointer;
 }
-.paper polygon.yellow {
+.paper .yellow polygon {
 	fill: #ffe75e;
 }
-.paper polygon.pink {
+.paper .pink polygon {
 	fill: #ff9fba;
 }
-.paper polygon.active {
+.paper .active polygon {
 	stroke: #1b2038;
+}
+.paper rect {
+	fill: var(--ink);
+}
+.paper text {
+	fill: var(--pink);
+	font-weight: 640;
+	font-stretch: 94%;
+}
+.paper .yellow text {
+	fill: var(--yellow);
 }
 .lines tr.active td {
 	background: var(--carbon-up);
@@ -544,10 +599,45 @@ main {
 	border-radius: 0;
 	text-align: center;
 }
+.stepper input:not([type="checkbox"]):only-child {
+	width: 78px;
+	border: 1px solid var(--carbon-line);
+	border-radius: 6px;
+}
 .stepper.less input:not([type="checkbox"]) {
 	background: var(--pink);
 	color: var(--ink);
 	font-weight: 620;
+}
+.counter {
+	display: grid;
+	gap: 8px;
+	justify-items: start;
+}
+.counter select {
+	width: auto;
+	min-height: 34px;
+	padding: 3px 8px;
+}
+.proof {
+	display: block;
+	width: 44px;
+	height: 34px;
+	object-fit: cover;
+	border-radius: 4px;
+}
+.proof.large {
+	width: min(240px, 100%);
+	height: auto;
+	max-height: 200px;
+	margin-top: 8px;
+}
+.people li {
+	padding: 11px 0;
+	border-top: 1px solid var(--carbon-line);
+}
+.people .soft {
+	display: block;
 }
 .letter {
 	white-space: pre-wrap;
@@ -697,6 +787,14 @@ dialog::backdrop {
 	align-items: center;
 	padding: 48px 0 0;
 }
+/* The photo runs towards the edge of the window, like a sheet that lies there. */
+.paper.example {
+	position: static;
+	margin-right: clamp(-150px, calc((1116px - 100vw) / 2), 0px);
+}
+.paper.example svg {
+	border-radius: 6px 0 0 6px;
+}
 .hero h1 {
 	font-size: clamp(38px, 5.3vw, 66px);
 	line-height: 1.02;
@@ -821,12 +919,28 @@ dialog::backdrop {
 		position: static;
 	}
 	.paper .sheet {
-		max-height: 52dvh;
+		max-height: 46dvh;
+	}
+	/* What to do comes first, then the photo, then the details */
+	.desk.checked > .stack.wide {
+		display: contents;
+	}
+	.desk.checked > .paper {
+		order: 1;
+	}
+	.desk.checked .later {
+		order: 2;
 	}
 	.hero {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 34px;
 		padding: 30px 0 0;
+	}
+	.paper.example {
+		margin-right: 0;
+	}
+	.paper.example svg {
+		border-radius: 6px;
 	}
 	.steps {
 		grid-template-columns: minmax(0, 1fr);
@@ -843,13 +957,35 @@ dialog::backdrop {
 		padding-bottom: calc(66px + env(safe-area-inset-bottom));
 	}
 	.rail {
+		position: static;
+		height: auto;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 10px 16px;
+	}
+	.rail .brand {
+		padding: 0;
+	}
+	.rail nav,
+	.rail .add {
 		display: none;
+	}
+	.rail .who {
+		display: flex;
+		gap: 18px;
+		margin: 0;
+		padding: 0;
+		font-size: 15px;
+	}
+	.phone-only {
+		display: inline;
 	}
 	main {
 		padding: 22px 16px 60px;
 	}
-	.demo-note {
-		padding: 9px 16px;
+	.guide {
+		padding: 10px 16px;
 	}
 	.public {
 		padding: 16px 18px 50px;
@@ -888,6 +1024,12 @@ dialog::backdrop {
 		justify-content: space-between;
 		align-items: baseline;
 		padding: 13px 16px 11px;
+	}
+	.slip > .stub:has(img) {
+		padding: 12px 16px;
+	}
+	.stub img {
+		height: 96px;
 	}
 	.slip > .stub::after {
 		top: auto;
@@ -939,10 +1081,22 @@ dialog::backdrop {
 		padding: 0;
 	}
 	.edit tr.item td.name {
-		grid-column: 1 / -1;
+		grid-column: 1 / 4;
+	}
+	.edit tr.item td.remove {
+		order: -1;
+		grid-column: 4;
+		grid-row: 1;
+		text-align: right;
 	}
 	dialog {
+		width: 100vw;
+		max-width: none;
+		height: 100dvh;
+		max-height: none;
 		padding: 20px 18px;
+		border: 0;
+		border-radius: 0;
 	}
 }
 
@@ -997,9 +1151,14 @@ dialog::backdrop {
 	display: block;
 }
 
-/* The marker goes over the lines once, when the landing page opens. */
-.swipe {
-	animation: swipe 0.42s cubic-bezier(0.3, 0, 0.3, 1) both;
+/* The marker goes over the lines once, when the landing page opens. It must not be on the group, which would then be
+   blended on its own and hide the print. */
+.swipe polygon {
+	animation: swipe 0.42s cubic-bezier(0.3, 0, 0.3, 1) var(--delay) both;
+}
+.swipe rect,
+.swipe text {
+	animation: appear 0.2s ease-out calc(var(--delay) + 0.36s) both;
 }
 @keyframes swipe {
 	from {
@@ -1007,5 +1166,10 @@ dialog::backdrop {
 	}
 	to {
 		clip-path: inset(0 0 0 0);
+	}
+}
+@keyframes appear {
+	from {
+		opacity: 0;
 	}
 }

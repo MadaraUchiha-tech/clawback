@@ -54,14 +54,14 @@ def _reader() -> Any:
     )
 
 
-def open_image(data: bytes) -> Image:
+def open_image(data: bytes, most: int = MAX_SIDE) -> Image:
     try:
         image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)  # also turns it upright
     except cv2.error as error:
         raise UnreadableFile("This picture is too large.") from error
     if image is None:
         raise UnreadableFile("This isn't a picture we can open.")
-    scale = MAX_SIDE / max(image.shape[:2])
+    scale = most / max(image.shape[:2])
     if scale < 1:
         image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     return image  # type: ignore[return-value]

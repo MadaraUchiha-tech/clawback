@@ -62,6 +62,15 @@ class Me(BaseModel):
     business: str
     currency: str
     is_demo: bool
+    now: datetime  # the sample restaurant stays on one day
+
+
+class Member(BaseModel):
+    id: UUID
+    name: str
+    email: str
+    role: Role
+    is_you: bool
 
 
 class Document(BaseModel):
@@ -80,6 +89,7 @@ class Uploaded(BaseModel):
 
 class Card(BaseModel):
     id: UUID
+    document_id: UUID
     supplier: str | None
     number: str | None
     day: date | None
@@ -108,6 +118,7 @@ class Claim(BaseModel):
     status: ClaimStatus
     deadline: datetime
     sent_at: datetime | None
+    opened_at: datetime | None
     chased_at: datetime | None
     answer: Literal["accepted", "disputed"] | None
     answer_text: str | None
@@ -115,6 +126,7 @@ class Claim(BaseModel):
     needs_push: bool
 
 
+Shortage = Literal["missing", "damaged", "wrong", "poor"]
 Kind = Literal["price", "short", "sum", "charge", "footing", "rise", "twice"]
 
 
@@ -160,6 +172,9 @@ class Line(BaseModel):
     discount: Decimal | None
     total: Decimal | None
     received: Decimal | None
+    shortage: Shortage | None
+    has_photo: bool
+    is_charge: bool | None
     page: int
     box: Corners | None
     doubts: list[str]
@@ -255,6 +270,7 @@ class Correction(In):
 class Count(In):
     line_id: UUID
     received: Quantity | None
+    shortage: Shortage | None = None
 
 
 class Counts(In):
@@ -287,6 +303,7 @@ class Supplier(BaseModel):
     invoices: int
     billed: Decimal
     with_claims: int
+    to_send: Decimal
     claimed: Decimal
     credited: Decimal
 
@@ -367,9 +384,12 @@ class SharedProblem(BaseModel):
     text: str
     page: int | None
     box: Corners | None
+    photo: UUID | None
 
 
 class SharedClaim(BaseModel):
+    is_yours: bool  # somebody of the restaurant is looking, not the supplier
+    is_demo: bool
     business: str
     supplier: str
     currency: str

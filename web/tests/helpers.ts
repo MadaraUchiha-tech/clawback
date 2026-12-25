@@ -12,7 +12,7 @@ export { expect };
 export async function openDemo(page: Page) {
 	await page.goto("/");
 	await page.getByRole("button", { name: "Try it with a sample restaurant" }).click();
-	await expect(page.getByRole("heading", { name: "4 things need you" })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "4 things to do" })).toBeVisible();
 }
 
 export const slip = (page: Page, text: string | RegExp) => page.locator(".slip").filter({ hasText: text });

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 from uuid import UUID
@@ -28,7 +29,9 @@ class BilledLine:
     unit: str | None = None
     discount: Decimal | None = None
     received: Decimal | None = None  # None: everything arrived
+    shortage: str | None = None  # why less arrived
     agreed: Decimal | None = None
+    agreed_since: date | None = None
     usual: Decimal | None = None  # what it cost last time, if no price was agreed
     known_unit: str | None = None  # what the agreed or usual price is for
     is_charge: bool = False
@@ -83,7 +86,7 @@ def _check_line(line: BilledLine) -> list[Problem]:
     received = line.quantity if line.received is None else min(max(line.received, NOTHING), line.quantity)
     missing = money((line.quantity - received) * price)
     if missing > 0:
-        detail = {"billed": plain(line.quantity), "received": plain(received)}
+        detail = {"billed": plain(line.quantity), "received": plain(received), "why": line.shortage}
         problems.append(Problem("short", missing, line.id, detail))
 
     # Only what arrived counts from here on. What didn't is already claimed in full.
@@ -93,7 +96,9 @@ def _check_line(line: BilledLine) -> list[Problem]:
         extra = min(should_be, line.total) - missing - money(received * known)
         if extra > 0:
             kind: Kind = "price" if line.agreed is not None else "rise"
-            problems.append(Problem(kind, extra, line.id, {"known": plain(known), "charged": plain(price)}))
+            since = str(line.agreed_since) if line.agreed_since else None
+            detail = {"known": plain(known), "charged": plain(price), "since": since}
+            problems.append(Problem(kind, extra, line.id, detail))
     return problems
 
 

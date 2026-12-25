@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from clawback import intake
 from clawback.config import Settings
 from clawback.db import Pool, open_pool
+from clawback.demo import FOLDER
 from clawback.intake import Picture
 from clawback.reading.invoice import Line, Reading
 from clawback.web.app import create_app
@@ -184,6 +185,9 @@ def test_from_overcharge_to_money_back(owner: Person, new_client: Callable[[], T
     assert client.post(f"/api/claims/{claim}/send").status_code == 409
 
     token = letter["text"].split(f"{ORIGIN}/c/")[1].split()[0]
+    assert client.get(f"/api/shared/{token}").json()["is_yours"]
+    assert client.post(f"/api/shared/{token}/answer", json={"answer": "accepted"}).status_code == 403
+    assert client.get("/api/claims").json()[0]["opened_at"] is None, "a look at one's own claim doesn't count"
     supplier = new_client()  # not signed in
     shown = supplier.get(f"/api/shared/{token}").json()
     assert (shown["business"], shown["amount"], len(shown["problems"])) == ("The Copper Pan", "2.00", 1)
@@ -200,7 +204,7 @@ def test_from_overcharge_to_money_back(owner: Person, new_client: Callable[[], T
     assert (inbox["waiting"], D(inbox["totals"]["recovered"]), D(inbox["totals"]["waiting"])) == ([], D(2), D(0))
     done = client.get(f"/api/invoices/{invoice}").json()
     assert (done["claim"]["status"], done["credits"][0]["note_number"]) == ("settled", "CN-7")
-    assert [event["kind"] for event in done["events"]] == ["added", "sent", "accepted"]
+    assert [event["kind"] for event in done["events"]] == ["added", "sent", "opened", "accepted"]
     assert supplier.post(f"/api/shared/{token}/answer", json={"answer": "disputed"}).status_code == 409
 
 
@@ -261,6 +265,45 @@ def test_correcting_over_http(owner: Person) -> None:
     assert client.put(f"/api/invoices/{invoice}", json=body).status_code == 409, "the version is old now"
 
 
+def test_proof_for_the_supplier(owner: Person, new_client: Callable[[], TestClient]) -> None:
+    client, place = owner
+    invoice = place.add("HV-1")
+    line = client.get(f"/api/invoices/{invoice}").json()["lines"][0]["id"]
+    address = f"/api/invoices/{invoice}/lines/{line}/photo"
+    picture = {"file": ("x.jpg", (FOLDER / "cn-4502.jpg").read_bytes())}
+    assert client.post(address, files=picture).status_code == 422, "nothing is missing yet"
+    short = {"counts": [{"line_id": line, "received": "3", "shortage": "damaged"}]}
+    claim = client.post(f"/api/invoices/{invoice}/count", json=short).json()["claim"]["id"]
+    assert client.post(address, files={"file": ("x.jpg", b"not a picture")}).status_code == 422
+    assert client.post(address, files=picture).json()["lines"][0]["has_photo"]
+    text = client.post(f"/api/claims/{claim}/send").json()["text"]
+    assert "billed for 4 boxes, but 1 was damaged" in text
+    assert client.post(address, files=picture).status_code == 409, "the claim has been sent"
+
+    token = text.split("/c/")[1].split()[0]
+    supplier = new_client()
+    [problem] = supplier.get(f"/api/shared/{token}").json()["problems"]
+    shown = supplier.get(f"/api/shared/{token}/photos/{problem['photo']}")
+    assert shown.content[:3] == JPEG
+    assert supplier.get(f"/api/shared/{token}/photos/{uuid4()}").status_code == 404
+    assert supplier.get(address).status_code == 401
+
+
+def test_a_team_member_who_leaves(owner: Person, new_client: Callable[[], TestClient]) -> None:
+    boss, _ = owner
+    link = boss.post("/api/invites", json={"role": "staff"}).json()["link"]
+    staff = new_client()
+    person = {"email": f"{secrets.token_hex(6)}@example.com", "password": "correct horse", "name": "Ben"}
+    staff.post(link.replace("/join/", "/api/invites/"), json=person)
+    team = {one["name"]: one for one in boss.get("/api/team").json()}
+    assert (team["Asha"]["is_you"], team["Ben"]["role"]) == (True, "staff")
+    assert staff.delete(f"/api/team/{team['Asha']['id']}").status_code == 403
+    assert boss.delete(f"/api/team/{team['Asha']['id']}").status_code == 422
+    assert boss.delete(f"/api/team/{team['Ben']['id']}").status_code == 204
+    assert staff.get("/api/inbox").status_code == 401
+    assert staff.post("/api/session", json={"email": person["email"], "password": "correct horse"}).status_code == 401
+
+
 def test_searching_and_paging(owner: Person) -> None:
     client, place = owner
     for n in range(5):
@@ -279,7 +322,7 @@ def test_products_show_what_was_charged_over_time(owner: Person) -> None:
     client, place = owner
     overcharge(place)
     supplier = client.get(f"/api/suppliers/{place.supplier}").json()
-    assert (supplier["invoices"], supplier["claimed"]) == (2, "2.00")
+    assert (supplier["invoices"], supplier["to_send"], D(supplier["claimed"])) == (2, "2.00", 0)
     [row] = supplier["products"]
     assert (row["known_price"], row["agreed"], row["times"]) == ("10.4000", True, 2)
     product = client.get(f"/api/products/{row['id']}").json()

@@ -1,14 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, type Me, take } from "../api";
+import { setClock } from "../clock";
 
 export function useMe() {
 	return useQuery({
 		queryKey: ["me"],
 		queryFn: () =>
-			take(api.GET("/api/me")).catch((error: unknown): Me | null => {
-				if (error instanceof ApiError && error.status === 401) return null;
-				throw error;
-			}),
+			take(api.GET("/api/me"))
+				.then((me) => {
+					setClock(me.now);
+					return me;
+				})
+				.catch((error: unknown): Me | null => {
+					if (error instanceof ApiError && error.status === 401) return null;
+					throw error;
+				}),
 		staleTime: 5 * 60_000,
 	});
 }
@@ -38,7 +44,7 @@ export function useAction<Input, Output>(
 			await queries.invalidateQueries();
 		},
 	});
-	return { run: action.mutate, busy: action.isPending, error: action.error, reset: action.reset };
+	return { run: action.mutate, busy: action.isPending, error: action.error, count: action.submittedAt };
 }
 
 export function useDecision() {

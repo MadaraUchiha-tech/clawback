@@ -1,16 +1,25 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Schemas } from "../api";
 import { day, money, price } from "../format";
 
-const WIDTH = 640;
 const HEIGHT = 230;
-const EDGE = { left: 48, right: 104, top: 16, bottom: 28 };
+const EDGE = { left: 46, right: 100, top: 16, bottom: 28 };
 
 type Product = Schemas["Product"];
 
 /** What one product cost on every invoice, against the price that was agreed. */
 export function PriceChart({ product, currency }: { product: Product; currency: string }) {
 	const [hovered, setHovered] = useState<number | null>(null);
+	const [width, setWidth] = useState(560);
+	const figure = useRef<HTMLElement>(null);
+	useEffect(() => {
+		// As wide as it is shown, so that the text stays readable on phones
+		const watcher = new ResizeObserver(
+			([entry]) => entry && setWidth(Math.max(280, entry.contentRect.width)),
+		);
+		if (figure.current) watcher.observe(figure.current);
+		return () => watcher.disconnect();
+	}, []);
 	const points = product.charged.map((one) => ({ ...one, at: time(one.day), value: Number(one.price) }));
 	const first = points[0];
 	const last = points.at(-1);
@@ -21,7 +30,7 @@ export function PriceChart({ product, currency }: { product: Product; currency: 
 	const agreed = stepsBetween(product.agreed, start, end);
 	const values = [...points.map((one) => one.value), ...agreed.map((one) => one.value)];
 	const { low, high, ticks } = scale(Math.min(...values), Math.max(...values));
-	const x = (at: number) => EDGE.left + ((at - start) / (end - start)) * (WIDTH - EDGE.left - EDGE.right);
+	const x = (at: number) => EDGE.left + ((at - start) / (end - start)) * (width - EDGE.left - EDGE.right);
 	const y = (value: number) => EDGE.top + ((high - value) / (high - low)) * (HEIGHT - EDGE.top - EDGE.bottom);
 	const agreedNow = agreed.at(-1);
 	const near = agreedNow ? Math.abs(y(agreedNow.value) - y(last.value)) < 16 : false;
@@ -32,15 +41,15 @@ export function PriceChart({ product, currency }: { product: Product; currency: 
 
 	const pick = (clientX: number, target: SVGSVGElement) => {
 		const area = target.getBoundingClientRect();
-		const at = ((clientX - area.left) / area.width) * WIDTH;
+		const at = ((clientX - area.left) / area.width) * width;
 		const distances = points.map((one) => Math.abs(x(one.at) - at));
 		setHovered(distances.indexOf(Math.min(...distances)));
 	};
 
 	return (
-		<figure className="chart">
+		<figure className="chart" ref={figure}>
 			<svg
-				viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+				viewBox={`0 0 ${width} ${HEIGHT}`}
 				role="img"
 				aria-label={`Price of ${product.name} on ${points.length} invoices, last ${price(last.price)}`}
 				onPointerMove={(event) => pick(event.clientX, event.currentTarget)}
@@ -48,7 +57,7 @@ export function PriceChart({ product, currency }: { product: Product; currency: 
 			>
 				{ticks.map((tick) => (
 					<g key={tick}>
-						<line className="grid" x1={EDGE.left} x2={WIDTH - EDGE.right} y1={y(tick)} y2={y(tick)} />
+						<line className="grid" x1={EDGE.left} x2={width - EDGE.right} y1={y(tick)} y2={y(tick)} />
 						<text x={EDGE.left - 8} y={y(tick) + 4} textAnchor="end">
 							{tick.toFixed(2)}
 						</text>
@@ -65,14 +74,14 @@ export function PriceChart({ product, currency }: { product: Product; currency: 
 				{agreedNow && (
 					<>
 						<path
-							d={`${steps}H${WIDTH - EDGE.right}`}
+							d={`${steps}H${width - EDGE.right}`}
 							fill="none"
 							stroke="var(--soft)"
 							strokeWidth="1.5"
 							strokeDasharray="6 4"
 						/>
 						<text
-							x={WIDTH - EDGE.right + 10}
+							x={width - EDGE.right + 10}
 							y={y(agreedNow.value) + (near ? (agreedNow.value <= last.value ? 14 : -6) : 4)}
 						>
 							agreed {agreedNow.value.toFixed(2)}
@@ -101,7 +110,7 @@ export function PriceChart({ product, currency }: { product: Product; currency: 
 					/>
 				))}
 				<text
-					x={WIDTH - EDGE.right + 10}
+					x={width - EDGE.right + 10}
 					y={y(last.value) + (near && agreedNow && agreedNow.value > last.value ? 14 : near ? -4 : 4)}
 				>
 					charged {last.value.toFixed(2)}
@@ -110,7 +119,7 @@ export function PriceChart({ product, currency }: { product: Product; currency: 
 			{shown && (
 				<div
 					className="tip"
-					style={{ left: `${(x(shown.at) / WIDTH) * 100}%`, top: `${(y(shown.value) / HEIGHT) * 100}%` }}
+					style={{ left: `${(x(shown.at) / width) * 100}%`, top: `${(y(shown.value) / HEIGHT) * 100}%` }}
 				>
 					<strong>{money(shown.price, currency)}</strong> on {day(shown.day)}
 					<br />

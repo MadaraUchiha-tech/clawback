@@ -22,17 +22,21 @@ class NotSafe(Exception):
     """The database user can see through row-level security."""
 
 
-def open_pool(url: str, size: int = 5) -> Pool:
+def open_pool(url: str, size: int = 5, connect: bool = True) -> Pool:
     # prepare_threshold=None: connection poolers such as Neon's don't keep prepared statements
     options: dict[str, Any] = {"row_factory": dict_row, "prepare_threshold": None}
-    return ConnectionPool(url, min_size=0, max_size=size, timeout=10, max_idle=60, kwargs=options, open=True)
+    return ConnectionPool(url, min_size=0, max_size=size, timeout=10, max_idle=60, kwargs=options, open=connect)
 
 
 @contextmanager
 def tenant(pool: Pool, business: UUID) -> Iterator[Db]:
     """A transaction that can only see and change the rows of one business."""
     with pool.connection() as db, db.transaction():
-        db.execute("SELECT set_config('app.business', %s, true)", [str(business)])
+        db.execute(
+            """SELECT set_config('app.business', %(id)s, true), set_config('app.clock', coalesce(
+                      (SELECT clock::text FROM businesses WHERE id = %(id)s::uuid), '0'), true)""",
+            {"id": str(business)},
+        )
         yield db
 
 

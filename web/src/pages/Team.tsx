@@ -1,6 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, take } from "../api";
-import { Failed, useTitle } from "../parts/bits";
+import { CouldNotLoad, Failed, Loading, useTitle } from "../parts/bits";
 import { useAction, useIsOwner, useMe } from "../parts/hooks";
 import { useSignOut } from "../parts/Shell";
 
@@ -21,17 +22,13 @@ export function Team() {
 	);
 	return (
 		<div className="stack wide" style={{ maxWidth: 640 }}>
-			<header className="stack">
-				<h1>{me?.business}</h1>
-				<p className="soft">
-					You're signed in as {me?.name}, {me?.role === "owner" ? "an owner" : "staff"}.
-				</p>
-			</header>
+			<h1>{me?.business}</h1>
+			<Members owner={owner} />
 			{owner ? (
 				<section className="stack">
-					<h2>Invite somebody</h2>
+					<h2>Invite someone</h2>
 					<label className="field">
-						What may they do?
+						What can they do?
 						<select value={role} onChange={(event) => setRole(event.target.value as typeof role)}>
 							<option value="staff">Staff: add invoices, check them and count deliveries</option>
 							<option value="owner">Owner: also send claims, agree prices and invite people</option>
@@ -44,7 +41,7 @@ export function Team() {
 							disabled={invite.busy}
 							onClick={() => invite.run(undefined)}
 						>
-							Make an invitation link
+							Create invite link
 						</button>
 					</div>
 					{link && (
@@ -80,5 +77,60 @@ export function Team() {
 				</button>
 			</p>
 		</div>
+	);
+}
+
+function Members({ owner }: { owner: boolean }) {
+	const team = useQuery({ queryKey: ["team"], queryFn: () => take(api.GET("/api/team")) });
+	const [sure, setSure] = useState<string | null>(null);
+	const remove = useAction((user: string) =>
+		take(api.DELETE("/api/team/{user}", { params: { path: { user } } })),
+	);
+	if (team.error) return <CouldNotLoad error={team.error} again={team.refetch} />;
+	if (!team.data) return <Loading rows={1} />;
+	return (
+		<section className="stack">
+			<h2>Team</h2>
+			<ul className="people">
+				{team.data.map((one) => (
+					<li key={one.id} className="row apart">
+						<span>
+							{one.name}
+							{one.is_you && " (you)"}
+							<span className="soft">
+								{one.role === "owner" ? "Owner" : "Staff"}, {one.email}
+							</span>
+						</span>
+						{owner &&
+							!one.is_you &&
+							(sure === one.id ? (
+								<span className="row">
+									<button
+										type="button"
+										className="link failed"
+										disabled={remove.busy}
+										onClick={() => remove.run(one.id)}
+									>
+										Yes, remove {one.name}
+									</button>
+									<button type="button" className="link soft" onClick={() => setSure(null)}>
+										Keep
+									</button>
+								</span>
+							) : (
+								<button
+									type="button"
+									className="link"
+									aria-label={`Remove ${one.name}`}
+									onClick={() => setSure(one.id)}
+								>
+									Remove
+								</button>
+							))}
+					</li>
+				))}
+			</ul>
+			<Failed error={remove.error} />
+		</section>
 	);
 }

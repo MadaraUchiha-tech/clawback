@@ -8,12 +8,22 @@ from fastapi import APIRouter, File, Query, Response, UploadFile
 
 from .. import accounts, claims, demo, intake, invoices, queries
 from ..errors import Invalid
-from ..invoices import InvoiceInput, LineInput
+from ..invoices import Arrived, InvoiceInput, LineInput
+from ..reading.words import UnreadableFile, open_image, to_jpeg
 from . import schemas as s
 from .context import Owner, SignedIn
 
 router = APIRouter()
 PICTURE_HEADERS = {"Cache-Control": "private, max-age=31536000, immutable", "Content-Security-Policy": "sandbox"}
+PROOF_HEADERS = {**PICTURE_HEADERS, "Cache-Control": "private, no-cache"}  # it can be replaced
+
+
+def _content(file: UploadFile, caller: SignedIn) -> bytes:
+    most = caller.app.settings.max_upload
+    data = file.file.read(most + 1)
+    if len(data) > most:
+        raise Invalid(f"This file is larger than {most // 1_000_000} MB.")
+    return data
 
 
 @router.get("/inbox", response_model=s.Inbox, tags=["home"])
@@ -26,10 +36,7 @@ def inbox(caller: SignedIn) -> Any:
 def upload(file: Annotated[UploadFile, File()], caller: SignedIn) -> Any:
     """Takes a photo or a PDF. Reading it happens later. The same file twice gives the same document."""
     accounts.limit(caller.app.pool, f"upload:{caller.session.business}", 300, timedelta(days=1))
-    most = caller.app.settings.max_upload
-    data = file.file.read(most + 1)
-    if len(data) > most:
-        raise Invalid(f"This file is larger than {most // 1_000_000} MB.")
+    data = _content(file, caller)
     with caller.db() as db:
         document, new = intake.upload(db, data, caller.session.user)
         return {"document": queries.document(db, document), "new": new}
@@ -126,8 +133,29 @@ def correct(invoice: UUID, data: s.Correction, caller: SignedIn) -> Any:
 def count(invoice: UUID, data: s.Counts, caller: SignedIn) -> Any:
     """What arrived in good condition. ``received: null`` means all of it."""
     with caller.db() as db:
-        invoices.set_received(db, invoice, {one.line_id: one.received for one in data.counts}, caller.name)
+        arrived = {one.line_id: Arrived(one.received, one.shortage) for one in data.counts}
+        invoices.set_received(db, invoice, arrived, caller.name)
         return queries.invoice(db, invoice)
+
+
+@router.post("/invoices/{invoice}/lines/{line}/photo", response_model=s.Invoice, tags=["invoices"])
+def add_proof(invoice: UUID, line: UUID, file: Annotated[UploadFile, File()], caller: SignedIn) -> Any:
+    """Shows the supplier what was damaged or missing. A new photo replaces the last one."""
+    accounts.limit(caller.app.pool, f"upload:{caller.session.business}", 300, timedelta(days=1))
+    data = _content(file, caller)
+    try:
+        jpeg = to_jpeg(open_image(data, most=1600))
+    except UnreadableFile as error:
+        raise Invalid(str(error)) from None
+    with caller.db() as db:
+        invoices.add_proof(db, invoice, line, jpeg, caller.name)
+        return queries.invoice(db, invoice)
+
+
+@router.get("/invoices/{invoice}/lines/{line}/photo", response_class=Response, tags=["invoices"])
+def proof(invoice: UUID, line: UUID, caller: SignedIn) -> Response:
+    with caller.db() as db:
+        return Response(queries.proof(db, invoice, line), media_type="image/jpeg", headers=PROOF_HEADERS)
 
 
 @router.delete("/invoices/{invoice}", status_code=204, tags=["invoices"])

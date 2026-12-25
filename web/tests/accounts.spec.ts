@@ -13,7 +13,7 @@ test("an owner and an invited colleague", async ({ page, browser }) => {
 	).toBeVisible();
 
 	await page.getByRole("link", { name: "Team" }).click();
-	await page.getByRole("button", { name: "Make an invitation link" }).click();
+	await page.getByRole("button", { name: "Create invite link" }).click();
 	const link = await page.getByLabel(/Send them this link/).inputValue();
 
 	const colleague = await (await browser.newContext()).newPage();
@@ -26,9 +26,21 @@ test("an owner and an invited colleague", async ({ page, browser }) => {
 	await colleague.getByRole("link", { name: "Team" }).click();
 	await expect(colleague.getByText("Only an owner can invite people.")).toBeVisible();
 
+	await page.reload();
+	await expect(page.getByRole("listitem").filter({ hasText: "Ben" })).toContainText(
+		`Staff, ben-${mark}@example.com`,
+	);
+
 	const late = await (await browser.newContext()).newPage();
 	await late.goto(link);
 	await expect(late.getByRole("heading", { name: "This invitation doesn't work" })).toBeVisible();
+
+	// Ben leaves. That ends the session on Ben's phone too.
+	await page.getByRole("button", { name: "Remove Ben" }).click();
+	await page.getByRole("button", { name: "Yes, remove Ben" }).click();
+	await expect(page.getByRole("listitem").filter({ hasText: "Ben" })).toHaveCount(0);
+	await colleague.goto("/invoices");
+	await expect(colleague).toHaveURL(/sign-in/);
 
 	await page.getByRole("button", { name: "Sign out" }).first().click();
 	await page.goto("/sign-in");

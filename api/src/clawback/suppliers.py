@@ -41,7 +41,7 @@ def change(db: Db, supplier: UUID, name: str, email: str | None, claim_hours: in
     if changed.rowcount != 1:
         raise NotFound("This supplier doesn't exist.")
     db.execute(
-        """UPDATE claims c SET deadline = i.created_at + %s * interval '1 hour' FROM invoices i
+        """UPDATE claims c SET deadline = claim_deadline(i.created_at, i.day, %s) FROM invoices i
            WHERE i.id = c.invoice_id AND c.supplier_id = %s AND c.status = 'open'""",
         [claim_hours, supplier],
     )

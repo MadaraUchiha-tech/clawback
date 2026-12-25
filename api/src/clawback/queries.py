@@ -12,10 +12,10 @@ from .db import Db, one
 from .errors import NotFound
 
 # A claim without an answer is chased after this many days.
-PATIENCE = 7
+PATIENCE = 5
 
 _CARD = """
-    SELECT i.id, i.number, i.day, i.goods, i.tax, i.total, i.status, i.is_credit, i.created_at,
+    SELECT i.id, i.document_id, i.number, i.day, i.goods, i.tax, i.total, i.status, i.is_credit, i.created_at,
            coalesce(s.name, i.supplier_text) AS supplier,
            c.id AS claim_id, c.amount AS claim_amount, c.status AS claim_status,
            (SELECT count(*) FROM problems p WHERE p.invoice_id = i.id AND p.state <> 'dropped') AS problems
@@ -24,9 +24,9 @@ _CARD = """
 
 _CLAIM = """
     SELECT c.id, c.invoice_id, c.amount, c.status, c.deadline, c.sent_at, c.chased_at, c.answer, c.answer_text,
-           c.closed_reason, s.name AS supplier, i.number, i.day, paid.amount AS credited,
+           c.closed_reason, c.opened_at, s.name AS supplier, i.number, i.day, paid.amount AS credited,
            c.status = 'sent' AND (c.answer IS NOT DISTINCT FROM 'disputed'
-               OR greatest(c.sent_at, c.chased_at) < now() - %(patience)s * interval '1 day') AS needs_push
+               OR greatest(c.sent_at, c.chased_at) < business_now() - %(patience)s * interval '1 day') AS needs_push
     FROM claims c JOIN suppliers s ON s.id = c.supplier_id JOIN invoices i ON i.id = c.invoice_id
     CROSS JOIN LATERAL (SELECT coalesce(sum(amount), 0) AS amount FROM credits WHERE claim_id = c.id) paid
 """
@@ -56,7 +56,8 @@ def inbox(db: Db) -> dict[str, Any]:
     return {
         "reading": db.execute(
             """SELECT d.id, j.status, j.error, d.created_at FROM jobs j JOIN documents d ON d.id = j.document_id
-               WHERE j.status <> 'done' AND d.created_at > now() - interval '30 days' ORDER BY d.created_at DESC"""
+               WHERE j.status <> 'done' AND d.created_at > business_now() - interval '30 days'
+               ORDER BY d.created_at DESC"""
         ).fetchall(),
         "review": db.execute(_CARD + "WHERE i.status = 'review' ORDER BY i.created_at LIMIT 100").fetchall(),
         "asking": [_question(row) for row in db.execute(_ASKING)],
@@ -105,8 +106,9 @@ def invoice(db: Db, identity: UUID) -> dict[str, Any]:
     if not row:
         raise NotFound("This invoice doesn't exist.")
     lines = db.execute(
-        """SELECT l.*, price.amount AS known_price, price.agreed
-           FROM lines l LEFT JOIN LATERAL (
+        """SELECT l.*, price.amount AS known_price, price.agreed, p.is_charge,
+                  EXISTS (SELECT 1 FROM proofs WHERE line_id = l.id) AS has_photo
+           FROM lines l LEFT JOIN products p ON p.id = l.product_id LEFT JOIN LATERAL (
              SELECT amount, agreed FROM prices WHERE product_id = l.product_id AND starts <= %s
              ORDER BY agreed DESC, starts DESC LIMIT 1) price ON true
            WHERE l.invoice_id = %s ORDER BY l.position""",
@@ -139,7 +141,9 @@ def invoice(db: Db, identity: UUID) -> dict[str, Any]:
 
 def claims(db: Db, status: str | None) -> list[DictRow]:
     return db.execute(
-        _CLAIM + "WHERE (%(status)s::text IS NULL OR c.status = %(status)s) ORDER BY c.created_at DESC LIMIT 500",
+        _CLAIM
+        + """WHERE (%(status)s::text IS NULL OR c.status = %(status)s)
+             ORDER BY array_position(ARRAY['open', 'sent'], c.status), c.created_at DESC LIMIT 500""",
         {"patience": PATIENCE, "status": status},
     ).fetchall()
 
@@ -149,7 +153,9 @@ def suppliers(db: Db) -> list[DictRow]:
     return db.execute(
         """SELECT s.id, s.name, s.email, s.claim_hours,
                   count(i.id) AS invoices, coalesce(sum(i.goods), 0) AS billed,
-                  count(c.id) AS with_claims, coalesce(sum(c.amount), 0) AS claimed,
+                  count(c.id) AS with_claims,
+                  coalesce(sum(c.amount) FILTER (WHERE c.status = 'open'), 0) AS to_send,
+                  coalesce(sum(c.amount) FILTER (WHERE c.status <> 'open'), 0) AS claimed,
                   coalesce(sum(paid.amount), 0) AS credited
            FROM suppliers s
            LEFT JOIN invoices i ON i.supplier_id = s.id AND i.status = 'checked' AND NOT i.is_credit
@@ -170,7 +176,7 @@ def supplier(db: Db, identity: UUID) -> dict[str, Any]:
                    WHERE l.product_id = p.id AND i.status = 'checked') AS times
            FROM products p
            LEFT JOIN LATERAL (SELECT amount, agreed, starts FROM prices
-                              WHERE product_id = p.id AND starts <= current_date
+                              WHERE product_id = p.id AND starts <= business_now()::date
                               ORDER BY agreed DESC, starts DESC LIMIT 1) price ON true
            LEFT JOIN LATERAL (SELECT l.price * (1 - coalesce(l.discount, 0) / 100) AS price, i.day
                               FROM lines l JOIN invoices i ON i.id = l.invoice_id
@@ -229,19 +235,32 @@ def picture(db: Db, document_id: UUID, number: int) -> tuple[bytes, str]:
     return (bytes(row["jpeg"]), "image/jpeg") if row["jpeg"] is not None else (bytes(row["content"]), row["media_type"])
 
 
+def proof(db: Db, invoice_id: UUID, line: UUID) -> bytes:
+    row = db.execute(
+        "SELECT jpeg FROM proofs x JOIN lines l ON l.id = x.line_id WHERE l.id = %s AND l.invoice_id = %s",
+        [line, invoice_id],
+    ).fetchone()
+    if not row:
+        raise NotFound("There is no such photo.")
+    return bytes(row["jpeg"])
+
+
 def shared_claim(db: Db, claim_id: UUID) -> dict[str, Any]:
     """What a supplier may see: this one claim and this one invoice, which the supplier wrote."""
     row = one(
         db,
         """SELECT c.amount, c.status, c.sent_at, c.answer, c.answer_text, c.answered_at, i.id AS invoice_id, i.number,
-                  i.day, i.document_id, b.name AS business, b.currency, s.name AS supplier,
+                  i.day, i.document_id, b.name AS business, b.currency, b.expires_at IS NOT NULL AS is_demo,
+                  s.name AS supplier,
                   (SELECT coalesce(sum(amount), 0) FROM credits WHERE claim_id = c.id) AS credited
            FROM claims c JOIN invoices i ON i.id = c.invoice_id JOIN businesses b ON b.id = c.business_id
            JOIN suppliers s ON s.id = c.supplier_id WHERE c.id = %s""",
         [claim_id],
     )
     problems = db.execute(
-        """SELECT p.kind, p.amount, p.detail, l.description, l.unit, l.page, l.box FROM problems p
+        """SELECT p.kind, p.amount, p.detail, l.description, l.unit, l.page, l.box,
+                  (SELECT line_id FROM proofs WHERE line_id = p.line_id AND p.kind = 'short') AS photo
+           FROM problems p
            LEFT JOIN lines l ON l.id = p.line_id WHERE p.invoice_id = %s AND p.state = 'claimed'
            ORDER BY l.position NULLS LAST, p.kind""",
         [row["invoice_id"]],

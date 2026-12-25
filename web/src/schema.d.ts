@@ -76,6 +76,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Team */
+        get: operations["team"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/team/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Member
+         * @description Ends somebody's access at once.
+         */
+        delete: operations["remove_member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/invites": {
         parameters: {
             query?: never;
@@ -319,6 +356,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/invoices/{invoice}/lines/{line}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Proof */
+        get: operations["proof"];
+        put?: never;
+        /**
+         * Add Proof
+         * @description Shows the supplier what was damaged or missing. A new photo replaces the last one.
+         */
+        post: operations["add_proof"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/problems/{problem}": {
         parameters: {
             query?: never;
@@ -416,6 +474,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/claims/{claim}/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take Back
+         * @description For a letter that never left. Not possible once the supplier has seen the claim.
+         */
+        post: operations["take_back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/claims/{claim}/chase": {
         parameters: {
             query?: never;
@@ -476,6 +554,23 @@ export interface paths {
         };
         /** Shared Picture */
         get: operations["shared_picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared/{token}/photos/{line}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shared Proof */
+        get: operations["shared_proof"];
         put?: never;
         post?: never;
         delete?: never;
@@ -633,6 +728,14 @@ export interface components {
              */
             claim_id: string;
         };
+        /** Body_add_proof */
+        Body_add_proof: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /** Body_upload */
         Body_upload: {
             /**
@@ -648,6 +751,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
             /** Supplier */
             supplier: string | null;
             /** Number */
@@ -732,6 +840,8 @@ export interface components {
             deadline: string;
             /** Sent At */
             sent_at: string | null;
+            /** Opened At */
+            opened_at: string | null;
             /** Chased At */
             chased_at: string | null;
             /** Answer */
@@ -786,6 +896,8 @@ export interface components {
             line_id: string;
             /** Received */
             received: number | string | null;
+            /** Shortage */
+            shortage?: ("missing" | "damaged" | "wrong" | "poor") | null;
         };
         /** Counts */
         Counts: {
@@ -1019,6 +1131,12 @@ export interface components {
             total: string | null;
             /** Received */
             received: string | null;
+            /** Shortage */
+            shortage: ("missing" | "damaged" | "wrong" | "poor") | null;
+            /** Has Photo */
+            has_photo: boolean;
+            /** Is Charge */
+            is_charge: boolean | null;
             /** Page */
             page: number;
             /** Box */
@@ -1068,6 +1186,30 @@ export interface components {
             currency: string;
             /** Is Demo */
             is_demo: boolean;
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+        };
+        /** Member */
+        Member: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "staff";
+            /** Is You */
+            is_you: boolean;
         };
         /** NewInvite */
         NewInvite: {
@@ -1265,6 +1407,10 @@ export interface components {
         };
         /** SharedClaim */
         SharedClaim: {
+            /** Is Yours */
+            is_yours: boolean;
+            /** Is Demo */
+            is_demo: boolean;
             /** Business */
             business: string;
             /** Supplier */
@@ -1315,6 +1461,8 @@ export interface components {
             page: number | null;
             /** Box */
             box: number[] | null;
+            /** Photo */
+            photo: string | null;
         };
         /** SignIn */
         SignIn: {
@@ -1345,6 +1493,8 @@ export interface components {
             billed: string;
             /** With Claims */
             with_claims: number;
+            /** To Send */
+            to_send: string;
             /** Claimed */
             claimed: string;
             /** Credited */
@@ -1391,6 +1541,8 @@ export interface components {
             billed: string;
             /** With Claims */
             with_claims: number;
+            /** To Send */
+            to_send: string;
             /** Claimed */
             claimed: string;
             /** Credited */
@@ -1559,6 +1711,64 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Me"];
                 };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    team: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"][];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    remove_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client Error */
             "4XX": {
@@ -2105,6 +2315,72 @@ export interface operations {
             };
         };
     };
+    proof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice: string;
+                line: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    add_proof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice: string;
+                line: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_add_proof"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
     decide: {
         parameters: {
             query?: never;
@@ -2266,6 +2542,35 @@ export interface operations {
             };
         };
     };
+    take_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
     chase: {
         parameters: {
             query?: never;
@@ -2368,6 +2673,36 @@ export interface operations {
             path: {
                 token: string;
                 number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    shared_proof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                line: string;
             };
             cookie?: never;
         };

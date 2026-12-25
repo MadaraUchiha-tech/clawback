@@ -2,11 +2,12 @@ import { Link, useNavigate } from "react-router";
 import { api, take } from "../api";
 import { Failed, Slip, useTitle } from "../parts/bits";
 import { useAction } from "../parts/hooks";
-import { grown } from "../parts/Paper";
+import { Marked } from "../parts/Paper";
 import photo from "./hero.jpg";
 import hero from "./hero.json";
 
-const CODE = "https://github.com/MadaraUchiha-tech/clawback";
+const AUTHOR = "https://github.com/MadaraUchiha-tech";
+const CODE = `${AUTHOR}/clawback`;
 const STUDY = "https://www.fsrmagazine.com/finance/overcharges-continue-show-restaurant-invoices";
 
 export function useDemo() {
@@ -37,7 +38,7 @@ export function Landing() {
 						<h1>This invoice charges £16.15 too much</h1>
 						<p>
 							Three prices are higher than agreed, and nobody agreed to a fuel surcharge. Clawback found that
-							in a phone photo, wrote to the supplier, and keeps track until the money is back.
+							in a phone photo and wrote the claim letter. It keeps track until the credit note arrives.
 						</p>
 						<div className="row">
 							<button
@@ -54,7 +55,7 @@ export function Landing() {
 						</div>
 						<Failed error={demo.error} />
 					</div>
-					<Marked />
+					<Example />
 				</section>
 
 				<section>
@@ -76,8 +77,8 @@ export function Landing() {
 						<li>
 							<h2>Send the claim before time runs out</h2>
 							<p className="soft">
-								Suppliers often give you a day or two. The letter is written for you, with the marked invoice
-								as proof, and their credit note is matched when it comes.
+								Many suppliers only accept claims for a day or two. The letter is written for you, with the
+								marked invoice as proof, and their credit note is matched when it comes.
 							</p>
 						</li>
 					</ol>
@@ -85,7 +86,7 @@ export function Landing() {
 
 				<section className="stack" style={{ gap: 20 }}>
 					<div className="prose">
-						<h2>Then you only see what needs you</h2>
+						<h2>After that, you only see what needs a decision</h2>
 						<p className="soft" style={{ marginTop: 6 }}>
 							Pink is money to claim, yellow is a question that only you can answer, green is money that came
 							back.
@@ -94,7 +95,7 @@ export function Landing() {
 					<div className="stack">
 						<Slip colour="pink" stub="£16.15">
 							<strong>Harbour &amp; Vale Provisions charged too much</strong>
-							<p className="soft">Three prices and a surcharge. 17 hours left to claim.</p>
+							<p className="soft">Three prices and a surcharge. 7 hours left to claim.</p>
 						</Slip>
 						<Slip colour="yellow" stub="£9.48">
 							<strong>Did you agree to pay more for beef mince?</strong>
@@ -111,26 +112,33 @@ export function Landing() {
 					<section className="prose">
 						<h2>Is it worth the trouble?</h2>
 						<p style={{ marginTop: 10 }}>
-							In 2015 a purchasing company looked at more than 11,000 invoices from 400 restaurants. About one
-							in three charged too much, <a href={STUDY}>usually by around 1%</a>, and mostly by mistake: old
-							price lists and typing errors. For a kitchen that buys for £30,000 a month that would be around
-							£300. It's real money, but only if getting it back takes no work.
+							In 2015 Consolidated Concepts, a US purchasing company, looked at more than 11,000 invoices from
+							400 restaurants. About one in three charged too much, <a href={STUDY}>usually by around 1%</a>,
+							mostly because agreed prices reached the supplier's system late or not at all. For a kitchen
+							that buys for £30,000 a month that's about £100 a month. It's real money, but only if getting it
+							back takes no work.
 						</p>
 					</section>
 
 					<section className="prose">
 						<h2>How well does it read?</h2>
 						<p style={{ marginTop: 10 }}>
-							In our last test it read 411 of 414 lines exactly right, on 50 invoices it had never seen. It
-							checks its own work with the sums on the paper, and it flagged the other three lines for a
-							person. Those invoices were computer-made and then blurred, tilted and shaded like bad phone
-							photos. Your suppliers' paper may be harder.
+							On 50 invoices it had never seen it read 411 of 414 lines exactly right. It checks itself with
+							the sums on the invoice, and it asked about the other three. Those invoices were computer-made,
+							then blurred, tilted and shaded like bad phone photos.
+						</p>
+						<p>
+							On photos of 100 real till receipts it got 239 of 246 amounts right. But it needs the columns of
+							an invoice to know what a number means, so it asked a person about every receipt.
 						</p>
 					</section>
 				</div>
 			</main>
 			<footer className="row apart">
-				<span>All suppliers and restaurants shown here are made up.</span>
+				<span>
+					Free and open source, by <a href={AUTHOR}>MadaraUchiha-tech</a>. The restaurant and suppliers shown
+					here are made up. When you delete an invoice, its photo is deleted too.
+				</span>
 				<span className="row">
 					<a href={CODE}>Source code</a>
 					<a href="/api/docs">API</a>
@@ -141,25 +149,23 @@ export function Landing() {
 }
 
 /** The real photo with the lines that the real reader found. */
-function Marked() {
+function Example() {
 	return (
-		<figure className="paper" style={{ position: "static" }}>
-			<svg
-				viewBox={`40 20 980 830`}
-				role="img"
-				aria-label="Photo of an invoice with four marked lines"
-				style={{ borderRadius: 6 }}
-			>
-				<image href={photo} width={hero.width} height={hero.height} />
-				{hero.marks.map((mark, n) => (
-					<polygon
-						key={mark.code}
-						className="pink swipe"
-						style={{ animationDelay: `${0.35 + n * 0.28}s` }}
-						points={grown(mark.box, 4)}
-					/>
-				))}
-			</svg>
+		<figure className="paper example">
+			<Marked
+				page={{ number: 0, width: hero.width, height: hero.height }}
+				url={photo}
+				label="Photo of an invoice. Four lines are marked with what they cost too much."
+				crop="96 120 964 550"
+				swipe
+				marks={hero.marks.map((mark) => ({
+					id: mark.code,
+					page: 0,
+					box: mark.box,
+					colour: "pink",
+					tab: `+£${mark.amount}`,
+				}))}
+			/>
 		</figure>
 	);
 }

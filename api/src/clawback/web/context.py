@@ -14,7 +14,7 @@ from .. import accounts
 from ..accounts import Session
 from ..config import Settings
 from ..db import Db, Pool, tenant
-from ..errors import NotAllowed
+from ..errors import NotAllowed, NotSignedIn
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +55,14 @@ def cookie_name(settings: Settings) -> str:
 
 def signed_in(request: Request, app: AppState) -> Caller:
     return Caller(app, accounts.session(app.pool, request.cookies.get(cookie_name(app.settings))))
+
+
+def visitor_session(request: Request, app: App) -> Session | None:
+    """For pages that anyone may open: who is looking, if they happen to be signed in."""
+    try:
+        return accounts.session(app.pool, request.cookies.get(cookie_name(app.settings)))
+    except NotSignedIn:
+        return None
 
 
 def owner(caller: Annotated[Caller, Depends(signed_in)]) -> Caller:

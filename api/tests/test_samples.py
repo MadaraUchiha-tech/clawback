@@ -1,6 +1,7 @@
 """The sample restaurant: its papers are really read, and everything it shows is really worked out."""
 
 import json
+from datetime import datetime
 from decimal import Decimal as D
 from typing import Any
 
@@ -47,6 +48,9 @@ def test_a_demo_starts_with_something_to_do(visitor: TestClient) -> None:
     assert [(question["kind"], question["number"]) for question in inbox["asking"]] == [("rise", "7714")]
     assert [card["number"] for card in inbox["review"]] == ["33198"]
     assert D(inbox["totals"]["recovered"]) == D("9.80")
+    now = datetime.fromisoformat(visitor.get("/api/me").json()["now"])
+    left = datetime.fromisoformat(inbox["to_send"][0]["deadline"]) - now
+    assert left.total_seconds() // 3600 == 7, "the landing page says so, and it has to stay true every day"
 
 
 def test_demos_are_separate_and_disappear(visitor: TestClient, pool: Pool) -> None:

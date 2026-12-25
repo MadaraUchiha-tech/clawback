@@ -58,6 +58,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second one would leave some of them running
         for process in running:
             process.terminate()
         for process in running:
