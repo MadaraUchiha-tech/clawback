@@ -1,0 +1,76 @@
+{
+ "supplier": "BELL & SONS BUTCHERS",
+ "number": "7714",
+ "day": "2026-12-10",
+ "is_credit": false,
+ "goods": "217.51",
+ "tax": "0.00",
+ "total": "217.51",
+ "doubts": [],
+ "text": "BELL & SONS BUTCHERS INVOICE\nInvoice no. 7714\n18 Abattoir Road Date 10 Dec 2026\nTel 0113 496 0123 Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nDescription Weight UOM Price Value\nBEEF MINCE 80/20 11.850 KG 8.75 103.69\nLAMB SHLDR BONELESS 5.900 KG 12.60 74.34\nOXTAIL 4.200 KG 9.40 39.48\nGoods 217.51\nVAT 0.00\nTOTAL GBP 217.51\nAll weights are net. Goods remain our property until paid.",
+ "lines": [
+  {
+   "description": "BEEF MINCE 80/20",
+   "code": null,
+   "quantity": "11.850",
+   "unit": "KG",
+   "price": "8.75",
+   "discount": null,
+   "total": "103.69",
+   "doubts": [],
+   "box": [
+    115.0,
+    271.0,
+    943.0,
+    302.0,
+    942.0,
+    326.0,
+    114.0,
+    294.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "LAMB SHLDR BONELESS",
+   "code": null,
+   "quantity": "5.900",
+   "unit": "KG",
+   "price": "12.60",
+   "discount": null,
+   "total": "74.34",
+   "doubts": [],
+   "box": [
+    117.0,
+    309.0,
+    942.0,
+    338.0,
+    941.0,
+    362.0,
+    116.0,
+    330.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "OXTAIL",
+   "code": null,
+   "quantity": "4.200",
+   "unit": "KG",
+   "price": "9.40",
+   "discount": null,
+   "total": "39.48",
+   "doubts": [],
+   "box": [
+    117.0,
+    346.0,
+    940.0,
+    375.0,
+    940.0,
+    396.0,
+    116.0,
+    366.0
+   ],
+   "page": 0
+  }
+ ]
+}

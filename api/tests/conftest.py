@@ -73,7 +73,7 @@ class Restaurant:
         made = []
         for code, name, quantity, price in lines or [("TOM025", "PLUM TOMATOES 6KG", "4", "11.40")]:
             total = round(D(quantity) * D(price), 2)
-            made.append(Line(name, code, D(quantity), "BX", D(price), None, total, (0, 0, 10, 10)))
+            made.append(Line(name, code, D(quantity), "BX", D(price), None, total, (0, 0, 9, 0, 9, 9, 0, 9)))
         goods = sum((line.total for line in made if line.total), D(0))
         values = {
             "supplier": "Harbour & Vale",

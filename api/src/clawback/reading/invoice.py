@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -40,12 +40,16 @@ _GOODS = re.compile(r"(sub[- ]?total|goods|net|nett|total (net|goods|before|excl
 _TAX = re.compile(r"(total )?(vat|tax|gst|cgst|sgst|igst)\b", re.I)
 _TOTAL = re.compile(r"(total|amount due|balance due|to pay|grand total|invoice total|credit total)\b", re.I)
 _CREDIT = re.compile(r"\bcredit (note|memo)\b", re.I)
+_NOT_A_NAME = re.compile(r"\b(?:tax invoice|invoice|credit|debit|memo|statement|delivery note|no[ .:])", re.I)
 _INVOICE_NUMBER = re.compile(
     r"\b(?:invoice|inv|credit note|credit memo|document|doc)\b[ .:]*(?:no|num|number|#|ref)?[ .:#]*"
     r"([A-Z]{0,5}[-/]?[\dil][\w/-]{2,})"
     r"|\bno[ .:]+([A-Z]{0,5}[-/]?[\dil][\w/-]{2,})",
     re.I,
 )
+
+
+Corners = tuple[float, float, float, float, float, float, float, float]
 
 
 @dataclass(slots=True)
@@ -57,7 +61,7 @@ class Line:
     price: Decimal | None
     discount: Decimal | None  # percent
     total: Decimal | None
-    box: tuple[float, float, float, float]  # left, top, right, bottom on the picture
+    box: Corners  # on the picture
     doubts: list[str] = field(default_factory=list)
 
 
@@ -88,7 +92,7 @@ class Reading:
         return not self.doubts and all(not line.doubts for line in self.lines)
 
 
-def read(pages: Iterable[Page]) -> tuple[Reading, list[int]]:
+def read(pages: Sequence[Page]) -> tuple[Reading, list[int]]:
     """The invoice, and the page that each of its lines is on."""
     reading = Reading()
     places: list[int] = []
@@ -104,6 +108,7 @@ def read(pages: Iterable[Page]) -> tuple[Reading, list[int]]:
         places += [at] * (len(reading.lines) - len(places))
     reading.text = "\n".join(texts)
     _read_details(texts, pieces, reading)
+    reading.supplier = _supplier(pages[0]) if pages else None
     lines = sum((line.total for line in reading.lines if line.total is not None), Decimal(0))
     _settle(sums, lines, reading)
     _check(reading, lines)
@@ -269,10 +274,10 @@ def _read_line(row: Row, columns: dict[str, float], width: int) -> Line | None:
     )
 
 
-def _around(row: Row) -> tuple[float, float, float, float]:
-    xs = [p[0] for token in row for p in token.box]
-    ys = [p[1] for token in row for p in token.box]
-    return (min(xs), min(ys), max(xs), max(ys))
+def _around(row: Row) -> Corners:
+    """The four corners of the row, clockwise from the top left. They follow the tilt of the page."""
+    first, last = row[0].box, row[-1].box
+    return (*first[0], *last[1], *last[2], *first[3])
 
 
 def multiplies(quantity: Decimal, price: Decimal, total: Decimal, discount: Decimal | None = None) -> bool:
@@ -336,19 +341,26 @@ def _read_details(rows: list[str], pieces: list[str], reading: Reading) -> None:
             break
     dated = [text for text in [*pieces, *rows] if re.search(r"\bdate\b", text, re.I)]
     reading.day = next((found for text in [*dated, *rows] if (found := day(text))), None)
-    texts = rows
-    reading.supplier = next(
-        (re.split(r"\s+(?:TAX )?(?:INVOICE|CREDIT)\b", text, flags=re.I)[0].strip() for text in texts[:6]
-         if len(re.sub(r"[^A-Za-z]", "", re.sub(r"(?i)\b(tax|invoice|credit|note|memo)\b", "", text))) >= 4),
-        None,
-    )  # fmt: skip
+
+
+def _supplier(page: Page) -> str | None:
+    """The largest print near the top. Suppliers like to write their own name big."""
+    best, best_height = None, 0.0
+    for word in page.words:
+        height = max(p[1] for p in word.box) - min(p[1] for p in word.box)
+        width = max(p[0] for p in word.box) - min(p[0] for p in word.box)
+        top = min(p[1] for p in word.box)
+        height -= abs(word.box[1][1] - word.box[0][1]) * (width > 0)  # a tilted line isn't a tall one
+        name = _NOT_A_NAME.split(word.text)[0].strip(" -:")
+        if top < page.height * 0.35 and len(re.sub(r"[^A-Za-z]", "", name)) >= 4 and height > best_height * 1.15:
+            best, best_height = name, height
+    return best
 
 
 def _check(reading: Reading, lines: Decimal) -> None:
     if not reading.lines:
         reading.doubts.append("no lines were found")
         return
-    lines = sum((line.total for line in reading.lines if line.total is not None), Decimal(0))
     goods = reading.goods if reading.goods is not None else reading.total and reading.total - (reading.tax or 0)
     if goods is not None and lines == goods:
         for line in reading.lines:  # every number was used in two sums that work, so blurry print doesn't matter

@@ -1,0 +1,97 @@
+{
+ "supplier": "Harbour & Vale Provisions",
+ "number": "HV-208515",
+ "day": "2026-12-09",
+ "is_credit": false,
+ "goods": "335.35",
+ "tax": "11.44",
+ "total": "346.79",
+ "doubts": [],
+ "text": "Harbour & Vale Provisions Invoice no. INVOICE HV-208515\nUnit 7, Dockside Trading Estate Date 09/12/2026\naccounts@harbourvale.example Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nCode Description Qty UOM Unit Total\nCHKBR5 CHICKEN BRST SKNLS 5KG 4 CS 31.20 124.80\nTOM025 TOMS PLUM ITAL 6KG BX 4 BX 10.95 43.80\nSALMFS SALMON FILLET SIDE CW 6.120 KG 17.90 109.55\nNAPK2W NAPKIN 2PLY WHT 40CM X2000 2 CS 28.60 57.20\nGoods 335.35\nVAT 11.44\nTOTAL GBP 346.79\nShortages must be notified within 24 hours of delivery.",
+ "lines": [
+  {
+   "description": "CHICKEN BRST SKNLS 5KG",
+   "code": "CHKBR5",
+   "quantity": "4",
+   "unit": "CS",
+   "price": "31.20",
+   "discount": null,
+   "total": "124.80",
+   "doubts": [],
+   "box": [
+    114.0,
+    262.0,
+    922.0,
+    294.0,
+    921.0,
+    319.0,
+    113.0,
+    286.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "TOMS PLUM ITAL 6KG",
+   "code": "TOM025",
+   "quantity": "4",
+   "unit": "BX",
+   "price": "10.95",
+   "discount": null,
+   "total": "43.80",
+   "doubts": [],
+   "box": [
+    113.0,
+    298.0,
+    922.0,
+    329.0,
+    922.0,
+    354.0,
+    112.0,
+    322.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "SALMON FILLET SIDE CW",
+   "code": "SALMFS",
+   "quantity": "6.120",
+   "unit": "KG",
+   "price": "17.90",
+   "discount": null,
+   "total": "109.55",
+   "doubts": [],
+   "box": [
+    113.0,
+    333.0,
+    924.0,
+    364.0,
+    923.0,
+    389.0,
+    112.0,
+    357.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "NAPKIN 2PLY WHT 40CM X2000",
+   "code": "NAPK2W",
+   "quantity": "2",
+   "unit": "CS",
+   "price": "28.60",
+   "discount": null,
+   "total": "57.20",
+   "doubts": [],
+   "box": [
+    112.0,
+    369.0,
+    925.0,
+    400.0,
+    923.0,
+    426.0,
+    111.0,
+    393.0
+   ],
+   "page": 0
+  }
+ ]
+}

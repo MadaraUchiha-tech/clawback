@@ -10,7 +10,7 @@ dependencies = [
     "onnxruntime>=1.20",
     "opencv-python-headless>=4.10",
     "psycopg[binary,pool]>=3.2",
-    "pydantic>=2.12",
+    "pydantic[email]>=2.12",
     "pypdfium2>=4.30",
     "python-multipart>=0.0.20",
     "rapidocr>=3.4",
@@ -41,10 +41,11 @@ override-dependencies = ["opencv-python ; python_version < '0'"]
 line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PT", "C4", "S", "ASYNC"]
-ignore = ["RUF001", "RUF002", "RUF003", "SIM905"]
+# S608: mypy already refuses SQL that isn't made of literal strings, which is stricter.
+ignore = ["RUF001", "RUF002", "RUF003", "SIM905", "S608"]
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S311"]
-"evals/**" = ["S101", "S311", "S603"]
+"tests/**" = ["S101", "S105", "S106", "S311"]
+"{evals,samples}/**" = ["S101", "S311", "S603", "E501"]
 [tool.mypy]
 strict = true
 files = ["src"]
@@ -53,3 +54,5 @@ module = ["rapidocr.*", "pypdfium2.*", "cv2.*"]
 ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: reads real photos, a few seconds each"]
+filterwarnings = ["ignore:.*httpx2.*"]

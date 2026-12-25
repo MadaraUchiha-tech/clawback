@@ -1,0 +1,181 @@
+{
+ "supplier": "Harbour & Vale Provisions",
+ "number": "HV-208841",
+ "day": "2026-12-14",
+ "is_credit": false,
+ "goods": "632.44",
+ "tax": "6.62",
+ "total": "639.06",
+ "doubts": [],
+ "text": "Harbour & Vale Provisions Invoice no. INVOICE HV-208841\nUnit 7, Dockside Trading Estate Date 14/12/2026\naccounts@harbourvale.example Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nCode Description Qty UOM Unit Total\nTOM025 TOMS PLUM ITAL 6KG BX 4 BX 11.40 45.60\nOILEV5 OLIVE OIL EXT VIRGIN 5LTR 3 EA 38.95 116.85\nCHKBR5 CHICKEN BRST SKNLS 5KG 6 CS 31.20 187.20\nBUT250 BUTTER UNSLTD 40X250G 1 CS 74.00 74.00\nSALMFS SALMON FILLET SIDE C/W 7.385 KG 17.90 132.19\nFLR16T FLOUR 00 CAPUTO 15KG 2 SK 21.75 43.50\nNAPK2W NAPKIN 2PLY WHT 40CM X2000 1 CS 28.60 28.60\nDELCHG FUEL SURCHARGE 1 EA 4.50 4.50\nGoods 632.44\nVAT 6.62\nTOTAL GBP 639.06\nShortages must be notified within 24 hours of delivery.",
+ "lines": [
+  {
+   "description": "TOMS PLUM ITAL 6KG",
+   "code": "TOM025",
+   "quantity": "4",
+   "unit": "BX",
+   "price": "11.40",
+   "discount": null,
+   "total": "45.60",
+   "doubts": [],
+   "box": [
+    130.0,
+    302.0,
+    918.0,
+    302.0,
+    918.0,
+    332.0,
+    130.0,
+    330.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "OLIVE OIL EXT VIRGIN 5LTR",
+   "code": "OILEV5",
+   "quantity": "3",
+   "unit": "EA",
+   "price": "38.95",
+   "discount": null,
+   "total": "116.85",
+   "doubts": [],
+   "box": [
+    131.0,
+    338.0,
+    920.0,
+    337.0,
+    920.0,
+    369.0,
+    131.0,
+    367.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "CHICKEN BRST SKNLS 5KG",
+   "code": "CHKBR5",
+   "quantity": "6",
+   "unit": "CS",
+   "price": "31.20",
+   "discount": null,
+   "total": "187.20",
+   "doubts": [],
+   "box": [
+    130.0,
+    373.0,
+    920.0,
+    372.0,
+    920.0,
+    404.0,
+    130.0,
+    403.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "BUTTER UNSLTD 40X250G",
+   "code": "BUT250",
+   "quantity": "1",
+   "unit": "CS",
+   "price": "74.00",
+   "discount": null,
+   "total": "74.00",
+   "doubts": [],
+   "box": [
+    130.0,
+    409.0,
+    920.0,
+    409.0,
+    920.0,
+    439.0,
+    130.0,
+    438.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "SALMON FILLET SIDE C/W",
+   "code": "SALMFS",
+   "quantity": "7.385",
+   "unit": "KG",
+   "price": "17.90",
+   "discount": null,
+   "total": "132.19",
+   "doubts": [],
+   "box": [
+    128.0,
+    444.0,
+    920.0,
+    446.0,
+    920.0,
+    475.0,
+    128.0,
+    475.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "FLOUR 00 CAPUTO 15KG",
+   "code": "FLR16T",
+   "quantity": "2",
+   "unit": "SK",
+   "price": "21.75",
+   "discount": null,
+   "total": "43.50",
+   "doubts": [],
+   "box": [
+    128.0,
+    481.0,
+    922.0,
+    480.0,
+    922.0,
+    513.0,
+    128.0,
+    510.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "NAPKIN 2PLY WHT 40CM X2000",
+   "code": "NAPK2W",
+   "quantity": "1",
+   "unit": "CS",
+   "price": "28.60",
+   "discount": null,
+   "total": "28.60",
+   "doubts": [],
+   "box": [
+    127.0,
+    514.0,
+    923.0,
+    517.0,
+    923.0,
+    549.0,
+    126.0,
+    545.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "FUEL SURCHARGE",
+   "code": "DELCHG",
+   "quantity": "1",
+   "unit": "EA",
+   "price": "4.50",
+   "discount": null,
+   "total": "4.50",
+   "doubts": [],
+   "box": [
+    127.0,
+    552.0,
+    923.0,
+    554.0,
+    923.0,
+    585.0,
+    127.0,
+    583.0
+   ],
+   "page": 0
+  }
+ ]
+}

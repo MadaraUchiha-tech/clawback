@@ -1,5 +1,8 @@
 -- Every table that belongs to a business carries its id, and PostgreSQL itself refuses to show or change
 -- another business's rows (see the policies at the end). Forgetting a WHERE can't leak anything.
+--
+-- Some links are only checked at the end of a transaction (DEFERRED). Otherwise a business couldn't be deleted,
+-- because its suppliers would go before the invoices that point to them.
 
 CREATE TABLE users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -136,7 +139,7 @@ CREATE TABLE invoices (
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (business_id, id),
     FOREIGN KEY (business_id, document_id) REFERENCES documents (business_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id),
+    FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id) DEFERRABLE INITIALLY DEFERRED,
     CHECK ((status = 'copy') = (copy_of IS NOT NULL)),
     CHECK (status = 'review' OR supplier_id IS NOT NULL)
 );
@@ -163,7 +166,7 @@ CREATE TABLE lines (
     UNIQUE (business_id, id),
     UNIQUE (invoice_id, position),
     FOREIGN KEY (business_id, invoice_id) REFERENCES invoices (business_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (business_id, product_id) REFERENCES products (business_id, id)
+    FOREIGN KEY (business_id, product_id) REFERENCES products (business_id, id) DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX lines_product ON lines (product_id);
 
@@ -185,7 +188,7 @@ CREATE TABLE claims (
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (business_id, id),
     UNIQUE (invoice_id),
-    FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id),
+    FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id) DEFERRABLE INITIALLY DEFERRED,
     FOREIGN KEY (business_id, invoice_id) REFERENCES invoices (business_id, id) ON DELETE CASCADE
 );
 CREATE INDEX claims_open ON claims (business_id, status, deadline);

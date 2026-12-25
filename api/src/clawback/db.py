@@ -9,7 +9,9 @@ from typing import Any, LiteralString
 from uuid import UUID
 
 from psycopg import Connection
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import DictRow, dict_row
+from psycopg.sql import SQL, Identifier
 from psycopg_pool import ConnectionPool
 
 Db = Connection[DictRow]
@@ -54,6 +56,18 @@ def migrate(pool: Pool) -> list[str]:
             db.execute(file.read_text())
             db.execute("INSERT INTO migrations (name) VALUES (%s)", [file.name])
         return [file.name for file in missing]
+
+
+def grant(pool: Pool, app_url: str) -> None:
+    """Lets the app's own role use the tables, but not change, drop or empty them."""
+    name = conninfo_to_dict(app_url).get("user")
+    with pool.connection() as db:
+        me = one(db, "SELECT current_user AS name")["name"]
+        if name and name != me:
+            role = Identifier(str(name))
+            db.execute(SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
+            db.execute(SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}").format(role))
+            db.execute(SQL("REVOKE UPDATE, DELETE ON events FROM {}").format(role))
 
 
 def check_role(pool: Pool) -> None:

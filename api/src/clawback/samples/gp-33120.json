@@ -1,0 +1,97 @@
+{
+ "supplier": "Greenmarket Produce Co",
+ "number": "33120",
+ "day": "2026-12-10",
+ "is_credit": false,
+ "goods": "104.85",
+ "tax": "0.00",
+ "total": "104.85",
+ "doubts": [],
+ "text": "Greenmarket Produce Co Invoice INVOICE no. 33120\nStand 14, New Wholesale Market Date 10 Dec 2026\nFresh every morning since 1987 Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nProduct Qty Unit Price Amount\nRed onions net 1okg 3 BAG 6.35 19.05\nCoriander bunch 12 EA 0.85 10.20\nLemons 113ct 2 BX 18.20 36.40\nVine tomatoes 5kg 4 BX 9.80 39.20\nGoods 104.85\nVAT 0.00\nTOTAL GBP 104.85\nPlease check your goods on arrival. Claims within 2 days.",
+ "lines": [
+  {
+   "description": "Red onions net 1okg",
+   "code": null,
+   "quantity": "3",
+   "unit": "BAG",
+   "price": "6.35",
+   "discount": null,
+   "total": "19.05",
+   "doubts": [],
+   "box": [
+    129.0,
+    351.0,
+    923.0,
+    287.0,
+    924.0,
+    313.0,
+    131.0,
+    378.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "Coriander",
+   "code": null,
+   "quantity": "12",
+   "unit": "EA",
+   "price": "0.85",
+   "discount": null,
+   "total": "10.20",
+   "doubts": [],
+   "box": [
+    131.0,
+    389.0,
+    925.0,
+    324.0,
+    927.0,
+    349.0,
+    133.0,
+    416.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "Lemons 113ct",
+   "code": null,
+   "quantity": "2",
+   "unit": "BX",
+   "price": "18.20",
+   "discount": null,
+   "total": "36.40",
+   "doubts": [],
+   "box": [
+    132.0,
+    429.0,
+    930.0,
+    361.0,
+    933.0,
+    390.0,
+    134.0,
+    455.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "Vine tomatoes 5kg",
+   "code": null,
+   "quantity": "4",
+   "unit": "BX",
+   "price": "9.80",
+   "discount": null,
+   "total": "39.20",
+   "doubts": [],
+   "box": [
+    135.0,
+    466.0,
+    934.0,
+    400.0,
+    936.0,
+    428.0,
+    137.0,
+    492.0
+   ],
+   "page": 0
+  }
+ ]
+}

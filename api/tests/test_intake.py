@@ -18,7 +18,7 @@ from clawback.reading.words import UnreadableFile, open_image, read_pdf
 
 
 def reader(data: bytes, kind: str) -> tuple[Reading, list[int], list[Picture]]:
-    line = Line("TOMATOES", "TOM025", D(1), "BX", D(5), None, D(5), (0, 0, 1, 1))
+    line = Line("TOMATOES", "TOM025", D(1), "BX", D(5), None, D(5), (0, 0, 9, 0, 9, 9, 0, 9))
     return (
         Reading("Harbour & Vale", data[3:].decode(), date(2026, 12, 14), lines=[line], goods=D(5), total=D(5)),
         [0],
@@ -151,7 +151,8 @@ def test_every_table_with_a_business_is_protected(pool: Pool) -> None:
         open_tables = {
             row["relname"]
             for row in db.execute(
-                """SELECT c.relname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'business_id'
+                """SELECT c.relname FROM pg_class c
+                   JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'business_id'
                    WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
                      AND NOT (c.relrowsecurity AND c.relforcerowsecurity)"""
             )

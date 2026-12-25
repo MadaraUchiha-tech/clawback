@@ -72,6 +72,17 @@ def retry(db: Db, document: UUID) -> None:
         raise Conflict("This file isn't waiting for another try.")
 
 
+def discard(db: Db, document: UUID, actor: str) -> None:
+    changed = db.execute(
+        """DELETE FROM documents d USING jobs j
+           WHERE d.id = %s AND j.document_id = d.id AND j.status = 'failed'""",
+        [document],
+    )
+    if changed.rowcount != 1:
+        raise Conflict("Only files that couldn't be read can be thrown away here.")
+    events.note(db, actor, "discarded", None, document=str(document))
+
+
 def read_file(data: bytes, kind: str) -> tuple[Reading, list[int], list[Picture]]:
     """The reading, the page that each line is on, and a picture of each page."""
     if kind == "application/pdf":

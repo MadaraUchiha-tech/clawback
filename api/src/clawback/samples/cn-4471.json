@@ -1,0 +1,34 @@
+{
+ "supplier": "Harbour & Vale Provisions",
+ "number": "CN-4471",
+ "day": "2026-12-08",
+ "is_credit": true,
+ "goods": "9.80",
+ "tax": "0.00",
+ "total": "9.80",
+ "doubts": [],
+ "text": "Harbour & Vale Provisions Credit note CREDIT no. CN-4471 NOTE\nUnit 7, Dockside Trading Estate Date 08/12/2026\naccounts@harbourvale.example Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nCode Description Qty UOM Unit Total\nOILEV5 OLIVE OIL EXT VIRGIN 5LTR 4 EA 2.45 9.80\nCredit against invoice HV-208102, price corrected\nGoods 9.80\nVAT 0.00\nTOTAL GBP 9.80\nShortages must be notified within 24 hours of delivery.",
+ "lines": [
+  {
+   "description": "OLIVE OIL EXT VIRGIN 5LTR Credit against invoice HV-208102, price corrected",
+   "code": "OILEV5",
+   "quantity": "4",
+   "unit": "EA",
+   "price": "2.45",
+   "discount": null,
+   "total": "9.80",
+   "doubts": [],
+   "box": [
+    108.0,
+    281.0,
+    910.0,
+    277.0,
+    910.0,
+    304.0,
+    108.0,
+    305.0
+   ],
+   "page": 0
+  }
+ ]
+}

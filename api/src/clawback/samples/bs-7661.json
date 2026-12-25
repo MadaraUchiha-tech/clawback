@@ -1,0 +1,76 @@
+{
+ "supplier": "BELL & SONS BUTCHERS",
+ "number": "7661",
+ "day": "2026-12-03",
+ "is_credit": false,
+ "goods": "208.33",
+ "tax": "0.00",
+ "total": "208.33",
+ "doubts": [],
+ "text": "BELL & SONS BUTCHERS INVOICE\nInvoice no. 7661\n18 Abattoir Road Date 03 Dec 2026\nTel 0113 496 0123 Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nDescription Weight UOM Price Value\nBEEF MINCE 80/20 12.400 KG 7.95 98.58\nLAMB SHLDR BONELESS 6.250 KG 12.60 78.75\nCHICKEN WINGS 10.000 KG 3.10 31.00\nGoods 208.33\nVAT 0.00\nTOTAL GBP 208.33\nAll weights are net. Goods remain our property until paid.",
+ "lines": [
+  {
+   "description": "BEEF MINCE 80/20",
+   "code": null,
+   "quantity": "12.400",
+   "unit": "KG",
+   "price": "7.95",
+   "discount": null,
+   "total": "98.58",
+   "doubts": [],
+   "box": [
+    149.0,
+    271.0,
+    936.0,
+    333.0,
+    935.0,
+    354.0,
+    147.0,
+    292.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "LAMB SHLDR BONELESS",
+   "code": null,
+   "quantity": "6.250",
+   "unit": "KG",
+   "price": "12.60",
+   "discount": null,
+   "total": "78.75",
+   "doubts": [],
+   "box": [
+    148.0,
+    306.0,
+    935.0,
+    367.0,
+    933.0,
+    391.0,
+    146.0,
+    326.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "CHICKEN WINGS",
+   "code": null,
+   "quantity": "10.000",
+   "unit": "KG",
+   "price": "3.10",
+   "discount": null,
+   "total": "31.00",
+   "doubts": [],
+   "box": [
+    147.0,
+    340.0,
+    935.0,
+    403.0,
+    933.0,
+    427.0,
+    145.0,
+    361.0
+   ],
+   "page": 0
+  }
+ ]
+}

@@ -1,0 +1,99 @@
+{
+ "supplier": "Greenmarket Produce Co",
+ "number": "33254",
+ "day": "2026-12-15",
+ "is_credit": false,
+ "goods": "138.60",
+ "tax": "0.00",
+ "total": "138.60",
+ "doubts": [],
+ "text": "Greenmarket Produce Co Invoice INVOICE no. 33254\nStand 14, New Wholesale Market Date 15 Dec 2026\nFresh every morning since 1987 Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nProduct Qty Unit Price Amount\nVine tomatoes 5kg 5 BX 9.80 49.00\nLemons 113ct 3 BX 18.20 64.60\nCoriander bunch 10 EA 0.85 8.50\nBaby spinach 1.5kg 2 BX 8.25 16.50\nGoods 138.60\nVAT 0.00\nTOTAL GBP 138.60\nPlease check your goods on arrival. Claims within 2 days.",
+ "lines": [
+  {
+   "description": "Vine tomatoes 5kg",
+   "code": null,
+   "quantity": "5",
+   "unit": "BX",
+   "price": "9.80",
+   "discount": null,
+   "total": "49.00",
+   "doubts": [],
+   "box": [
+    130.0,
+    289.0,
+    928.0,
+    340.0,
+    927.0,
+    365.0,
+    128.0,
+    315.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "Lemons 113ct",
+   "code": null,
+   "quantity": "3",
+   "unit": "BX",
+   "price": "18.20",
+   "discount": null,
+   "total": "64.60",
+   "doubts": [
+    "quantity × price doesn't give the line total"
+   ],
+   "box": [
+    128.0,
+    326.0,
+    928.0,
+    376.0,
+    926.0,
+    405.0,
+    126.0,
+    350.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "Coriander",
+   "code": null,
+   "quantity": "10",
+   "unit": "EA",
+   "price": "0.85",
+   "discount": null,
+   "total": "8.50",
+   "doubts": [],
+   "box": [
+    126.0,
+    361.0,
+    928.0,
+    414.0,
+    926.0,
+    443.0,
+    124.0,
+    387.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "Baby spinach 1.5kg",
+   "code": null,
+   "quantity": "2",
+   "unit": "BX",
+   "price": "8.25",
+   "discount": null,
+   "total": "16.50",
+   "doubts": [],
+   "box": [
+    123.0,
+    397.0,
+    927.0,
+    453.0,
+    925.0,
+    482.0,
+    121.0,
+    427.0
+   ],
+   "page": 0
+  }
+ ]
+}

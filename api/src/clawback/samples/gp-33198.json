@@ -1,0 +1,82 @@
+{
+ "supplier": "Greenmarket Produce Co",
+ "number": "33198",
+ "day": "2026-12-14",
+ "is_credit": false,
+ "goods": "98.70",
+ "tax": "0.00",
+ "total": "98.70",
+ "doubts": [
+  "the lines add up to 47.50, but the invoice says 98.70"
+ ],
+ "text": "INVOICE\nGreenmarket Produce Co Invoice no. 33198\nStand 14, New Wholesale Market Date 14 Dec 2026\nFresh every morning since 1987 Account 40117\nDeliver to: The Copper Pan, 18 Mill Lane\nProduct Qty Unit Price Amount\nRed onions net 1okg 2 BAG 6.35 12.70\nAubergines 5kg 3 BX 34.80\nLemons 113ct 1 BX\nBaby spinach 1.5kg 4 BX .00\nGoods 98.70\nVAT 0.00\nTOTAL GBP 98.70\nPlease check your goods on arrival. Claims within 2 days.",
+ "lines": [
+  {
+   "description": "Red onions net 1okg",
+   "code": null,
+   "quantity": "2",
+   "unit": "BAG",
+   "price": "6.35",
+   "discount": null,
+   "total": "12.70",
+   "doubts": [],
+   "box": [
+    131.0,
+    333.0,
+    929.0,
+    321.0,
+    929.0,
+    347.0,
+    131.0,
+    357.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "Aubergines 5kg",
+   "code": null,
+   "quantity": "3",
+   "unit": "BX",
+   "price": null,
+   "discount": null,
+   "total": "34.80",
+   "doubts": [
+    "quantity × price doesn't give the line total"
+   ],
+   "box": [
+    131.0,
+    371.0,
+    929.0,
+    359.0,
+    929.0,
+    385.0,
+    131.0,
+    397.0
+   ],
+   "page": 0
+  },
+  {
+   "description": "Baby spinach 1.5kg",
+   "code": null,
+   "quantity": "4",
+   "unit": "BX",
+   "price": null,
+   "discount": null,
+   "total": "0.00",
+   "doubts": [
+    "quantity × price doesn't give the line total"
+   ],
+   "box": [
+    132.0,
+    446.0,
+    927.0,
+    436.0,
+    929.0,
+    458.0,
+    133.0,
+    476.0
+   ],
+   "page": 0
+  }
+ ]
+}

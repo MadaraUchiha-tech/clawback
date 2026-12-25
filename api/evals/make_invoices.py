@@ -105,7 +105,7 @@ def invoice(seed: int) -> tuple[str, dict]:
         body += "<tr>" + "".join(
             f"<td{' class=r' if isinstance(cells[c], Decimal) or c in ('Total', 'Amount', 'Extension', 'Net', 'Value') else ''}>{cells[c]}"
             for c in columns
-        )  # noqa: E501
+        )
     goods = sum((Decimal(line["total"]) for line in lines), Decimal(0))
     tax = cents(goods * rng.choice([0, 0, 20, 5]) / 100)
     symbol = rng.choice(["", "£", "€", "$"])
@@ -124,7 +124,7 @@ def invoice(seed: int) -> tuple[str, dict]:
     <div class=r><b>INVOICE</b><br>Invoice no: {number}<br>Date: {dated}<br>Account 40117</div></div><p>Deliver to: The Copper Pan, 18 Mill Lane</p>
     <table><tr>{"".join(f"<th{' class=r' if c not in ('Code', 'Ref', 'Item#', 'SKU', 'Goods', 'Particulars', 'Description', 'Product', 'Details', 'UOM', 'U/M', 'VAT') else ''}>{c}" for c in columns)}{body}</table>
     <p class=r style="line-height:1.7">{words[0]} {symbol}{goods:,}<br>{words[1]} {symbol}{tax:,}<br><b>{words[2]} {symbol}{goods + tax:,}</b></p>
-    <p style="font-size:11px">Shortages must be notified within 24 hours of delivery.</p>"""  # noqa: E501
+    <p style="font-size:11px">Shortages must be notified within 24 hours of delivery.</p>"""
     return html, {
         "supplier": supplier,
         "number": number,
@@ -135,11 +135,11 @@ def invoice(seed: int) -> tuple[str, dict]:
     }
 
 
-def photograph(clean: Path, seed: int) -> Image.Image:
+def photograph(clean: Path, seed: int, on: tuple[int, int, int] | None = None) -> Image.Image:
     """A sheet on a table, from an angle, in uneven light, out of focus and compressed."""
     rng = np.random.default_rng(seed)
     sheet = Image.open(clean).convert("RGB")
-    table = tuple(int(v) for v in rng.integers(40, 130, 3))
+    table = on or tuple(int(v) for v in rng.integers(40, 130, 3))
     width, height = sheet.width + 160, sheet.height + 160
     scene = Image.new("RGB", (width, height), table)
     scene.paste(sheet, (80, 80))
