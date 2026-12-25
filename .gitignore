@@ -1,1 +1,4 @@
 .dev/
+.env*
+!.env.example
+.vercel/
