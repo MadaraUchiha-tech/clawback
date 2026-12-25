@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
@@ -19,6 +20,7 @@ os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 import cv2
 
 Point = tuple[float, float]
+Gap = tuple[float, float, float, float]  # left, top, right, bottom
 Image = np.ndarray[Any, np.dtype[np.uint8]]
 MAX_SIDE = 2200  # larger photos take longer and don't read better
 MAX_PAGES = 10
@@ -72,7 +74,7 @@ def open_image(data: bytes, most: int = MAX_SIDE) -> Image:
 
 def read_image(image: Image) -> Page:
     with _reader_lock:
-        found = _reader()(image)
+        found = _reader()(image, use_det=True, use_cls=False, use_rec=True)  # it remembers what the last call wanted
     words = []
     if found.boxes is not None:
         for box, text, score in zip(found.boxes, found.txts, found.scores, strict=True):
@@ -80,6 +82,21 @@ def read_image(image: Image) -> Page:
                 corners = tuple((float(x), float(y)) for x, y in box)
                 words.append(Word(text.strip(), float(score), corners))  # type: ignore[arg-type]
     return Page(image.shape[1], image.shape[0], tuple(words))
+
+
+def look_again(image: Image, gaps: Sequence[Gap]) -> list[Word]:
+    """Reads places where a number should be. A digit that stands alone is easily missed on a whole page."""
+    words = []
+    for x0, y0, x1, y1 in gaps:
+        piece = image[max(int(y0), 0) : int(y1) + 1, max(int(x0), 0) : int(x1) + 1]
+        if min(piece.shape[:2], default=0) < 8:
+            continue
+        with _reader_lock:
+            found = _reader()(piece, use_det=False, use_cls=False, use_rec=True)
+        for text, score in zip(found.txts or (), found.scores or (), strict=True):
+            if text.strip():
+                words.append(Word(text.strip(), float(score), ((x0, y0), (x1, y0), (x1, y1), (x0, y1))))
+    return words
 
 
 def read_pdf(data: bytes) -> list[tuple[Page, Image]]:

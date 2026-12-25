@@ -15,7 +15,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from difflib import SequenceMatcher
 
-from clawback.reading.invoice import read
+from clawback.reading.invoice import read_all
 from clawback.reading.words import open_image, read_image
 
 
@@ -37,8 +37,9 @@ def one(row: tuple[int, bytes, str]) -> dict:
     prices = [digits(first(item.get("price"))) for item in items]
     names = [first(item.get("nm")).lower() for item in items if item.get("nm")]
     start = time.perf_counter()
-    page = read_image(open_image(photo))
-    reading, _ = read([page])
+    image = open_image(photo)
+    page = read_image(image)
+    reading, _ = read_all([(page, image)])
     seconds = time.perf_counter() - start
     seen = [word.text for word in page.words]
     numbers = {digits(part) for text in seen for part in [text, *text.split()]}

@@ -7,14 +7,15 @@ from concurrent.futures import ProcessPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 
-from clawback.reading.invoice import read
+from clawback.reading.invoice import read_all
 from clawback.reading.words import open_image, read_image
 
 
 def one(path: Path) -> dict:
     truth = json.loads(path.with_suffix(".json").read_text())
     start = time.perf_counter()
-    reading, _ = read([read_image(open_image(path.read_bytes()))])
+    image = open_image(path.read_bytes())
+    reading, _ = read_all([(read_image(image), image)])
     seconds = time.perf_counter() - start
     has_price = [line["price"] is not None for line in truth["lines"]]  # some layouts don't print one
     keys = ("quantity", "price", "total") if all(has_price) else ("quantity", "total")

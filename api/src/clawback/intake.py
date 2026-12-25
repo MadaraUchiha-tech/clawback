@@ -19,8 +19,8 @@ from psycopg_pool import PoolTimeout
 from . import events, invoices
 from .db import Db, Pool, one, tenant
 from .errors import Conflict, Invalid, NotFound
-from .reading.invoice import Reading, read
-from .reading.words import Page, UnreadableFile, open_image, read_image, read_pdf, to_jpeg
+from .reading.invoice import Reading, read_all
+from .reading.words import UnreadableFile, open_image, read_image, read_pdf, to_jpeg
 
 log = logging.getLogger("clawback.intake")
 LEASE = timedelta(minutes=2)
@@ -92,16 +92,13 @@ def read_file(data: bytes, kind: str) -> tuple[Reading, list[int], list[Picture]
     """The reading, the page that each line is on, and a picture of each page."""
     if kind == "application/pdf":
         found = read_pdf(data)
-        pictures = [Picture(page.width, page.height, to_jpeg(image)) for page, image in found]
-        pages: list[Page] = [page for page, _ in found]
     else:
         image = open_image(data)
-        pages = [read_image(image)]
-        pictures = [Picture(pages[0].width, pages[0].height, to_jpeg(image))]
-    reading, places = read(pages)
+        found = [(read_image(image), image)]
+    reading, places = read_all(found)
     if len(reading.lines) > LINES:
         raise UnreadableFile(f"This invoice has more than {LINES} lines.")
-    return reading, places, pictures
+    return reading, places, [Picture(page.width, page.height, to_jpeg(image)) for page, image in found]
 
 
 def work(pool: Pool, only: UUID | None = None, reader: Reader = read_file) -> bool:

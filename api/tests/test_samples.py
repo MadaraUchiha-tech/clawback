@@ -5,12 +5,14 @@ from datetime import datetime
 from decimal import Decimal as D
 from typing import Any
 
+import cv2
 import pytest
 from fastapi.testclient import TestClient
 
 from clawback import chores, demo, intake
 from clawback.config import Settings
 from clawback.db import Pool
+from clawback.reading import invoice, words
 from clawback.web.app import create_app
 
 ORIGIN = "https://clawback.test"
@@ -37,6 +39,17 @@ def test_the_saved_reading_is_what_the_reader_reads(name: str) -> None:
     reading, places, _ = intake.read_file((demo.FOLDER / f"{name}.jpg").read_bytes(), "image/jpeg")
     saved = json.loads((demo.FOLDER / f"{name}.json").read_text())
     assert without_places(demo.dump(reading, places)) == without_places(saved)
+
+
+@pytest.mark.slow
+def test_a_lonely_digit_is_found_on_the_second_look() -> None:
+    """At this size, the reader doesn't see the 4 in front of BX when it looks at the whole page."""
+    photo = words.open_image((demo.FOLDER / "hv-208515.jpg").read_bytes())
+    photo = cv2.resize(photo, None, fx=0.93, fy=0.93)  # type: ignore[assignment]
+    page = words.read_image(photo)
+    assert not invoice.read([page])[0].sure
+    assert invoice.read_all([(page, photo)])[0].sure
+    assert words.read_image(photo) == page, "a second look doesn't change how the next page is read"
 
 
 def test_a_demo_starts_with_something_to_do(visitor: TestClient) -> None:

@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from itertools import permutations, product
+from itertools import pairwise, permutations, product
 
 from .numbers import day, guess, mend, money, number, percent
 from .rows import Row, Token, rows_of
-from .words import Page
+from .words import Gap, Image, Page, look_again
 
 CENT = Decimal("0.01")
 SURE = 0.80  # below this score, a line needs more proof than its own sum
+MOST_GAPS = 60  # each takes a moment, and an invoice with more of them needs a person anyway
 SUMS = "quantity × price doesn't give the line total"
 HARD = "the numbers are hard to read"
 ALONE = "no unit price is printed to check the total with"
@@ -93,8 +94,22 @@ class Reading:
         return not self.doubts and all(not line.doubts for line in self.lines)
 
 
-def read(pages: Sequence[Page]) -> tuple[Reading, list[int]]:
-    """The invoice, and the page that each of its lines is on."""
+def read_all(found: Sequence[tuple[Page, Image]]) -> tuple[Reading, list[int]]:
+    """Reads the pages, and looks again at places where a line has no number although its column has one."""
+    pages = [page for page, _ in found]
+    gaps: list[tuple[int, Gap]] = []
+    reading, places = read(pages, gaps)
+    missed = [
+        look_again(image, [gap for on, gap in gaps[:MOST_GAPS] if on == at]) for at, (_, image) in enumerate(found)
+    ]
+    if any(missed):
+        pages = [replace(page, words=(*page.words, *more)) for page, more in zip(pages, missed, strict=True)]
+        reading, places = read(pages)
+    return reading, places
+
+
+def read(pages: Sequence[Page], gaps: list[tuple[int, Gap]] | None = None) -> tuple[Reading, list[int]]:
+    """The invoice, and the page that each of its lines is on. Fills ``gaps`` with places that deserve another look."""
     reading = Reading()
     places: list[int] = []
     columns: dict[str, float] = {}
@@ -105,7 +120,10 @@ def read(pages: Sequence[Page]) -> tuple[Reading, list[int]]:
         rows = rows_of(page)
         texts += [_text(row) for row in rows]
         pieces += [word.text for word in page.words]
-        columns = _read_page(rows, page, columns, reading, sums)
+        page_gaps: list[Gap] = []
+        columns = _read_page(rows, page, columns, reading, sums, page_gaps)
+        if gaps is not None:
+            gaps += [(at, gap) for gap in page_gaps]
         places += [at] * (len(reading.lines) - len(places))
     reading.text = "\n".join(texts)
     _read_details(texts, pieces, reading)
@@ -137,7 +155,7 @@ def _heading(row: Row) -> dict[str, float]:
 
 
 def _read_page(
-    rows: list[Row], page: Page, columns: dict[str, float], reading: Reading, sums: Sums
+    rows: list[Row], page: Page, columns: dict[str, float], reading: Reading, sums: Sums, gaps: list[Gap]
 ) -> dict[str, float]:
     in_table = bool(columns)
     last: Line | None = None
@@ -150,7 +168,10 @@ def _read_page(
         if _read_sum(row, sums) or not in_table:
             last = None
             continue
-        if line := _read_line(row, columns, page.width):
+        line = _read_line(row, columns, page.width)
+        if line is None or line.quantity is None or line.price is None:
+            gaps += _gaps(row, columns, page.width)
+        if line:
             reading.lines.append(line)
             last, last_row = line, row
         elif last and _belongs_to(row, last_row):
@@ -202,6 +223,24 @@ def _settle(sums: Sums, lines: Decimal, reading: Reading) -> None:
 
     reading.goods, tax, reading.total = min(product(goods, taxes, total), key=disagreements)
     reading.tax = tax if sums.tax else None
+
+
+def _gaps(row: Row, columns: dict[str, float], width: int) -> list[Gap]:
+    """Empty places below "Quantity" and "Price", in a row that has a total."""
+    if "total" not in columns or not any(
+        _amounts(token.text) and abs(token.x - columns["total"]) < width * 0.07 for token in row
+    ):
+        return []
+    gaps = []
+    for column in ("quantity", "price"):
+        for left, right in pairwise(row):
+            x = columns.get(column, -1)
+            if left.x1 < x < right.x0:
+                top = min(left.box[1][1], right.box[0][1])
+                bottom = max(left.box[2][1], right.box[3][1])
+                x0, x1 = max(left.x1 + 1, x - width * 0.06), min(right.x0 - 1, x + width * 0.06)
+                gaps.append((x0, top, x1, bottom))
+    return gaps
 
 
 def _belongs_to(row: Row, above: Row) -> bool:
@@ -387,4 +426,4 @@ def _check(reading: Reading, lines: Decimal) -> None:
         reading.doubts.append("no date was found")
 
 
-__all__ = ["CENT", "Line", "Reading", "Token", "multiplies", "read"]
+__all__ = ["CENT", "Line", "Reading", "Token", "multiplies", "read", "read_all"]

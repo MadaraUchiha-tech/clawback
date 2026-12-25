@@ -1,14 +1,17 @@
 """The reader without the camera: words with positions go in, an invoice comes out."""
 
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal as D
 
+import numpy as np
 import pytest
 
+from clawback.reading import invoice
 from clawback.reading.invoice import ALONE, HARD, SUMS, UNCLEAR, Reading
 from clawback.reading.invoice import read as read_pages
 from clawback.reading.numbers import day, guess, mend, money, number
-from clawback.reading.words import Page, Word
+from clawback.reading.words import Gap, Image, Page, Word
 
 
 def read(pages: list[Page]) -> Reading:
@@ -158,6 +161,30 @@ def test_a_page_full_of_unclear_tax_lines_does_not_take_for_ever() -> None:
     line = ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"]
     taxes = [["", "", "", "", "VAT", "$51.00"[1:]] for _ in range(40)]
     assert not read([page(*HEAD, line, *totals("45.60", "45.60"), *taxes)]).sure
+
+
+@pytest.mark.parametrize(("second", "sure"), [("4", True), ("7", False), (None, False)])
+def test_a_missing_number_gets_a_second_look(monkeypatch: pytest.MonkeyPatch, second: str | None, sure: bool) -> None:
+    """What the second look finds still has to agree with the price and the total."""
+    looked: list[Gap] = []
+
+    def look(_: Image, gaps: Sequence[Gap]) -> list[Word]:
+        looked.extend(gaps)
+        found = [((x0, y0), (x1, y0), (x1, y1), (x0, y1)) for x0, y0, x1, y1 in gaps]
+        return [Word(second, 0.9, box) for box in found] if second else []
+
+    monkeypatch.setattr(invoice, "look_again", look)
+    rows = [
+        ["TOM025", "PLUM TOMATOES 6KG", "", "BX", "11.40", "45.60"],
+        ["SALMFS", "SALMON SIDE", "7.385", "KG", "17.90", "132.19"],
+    ]
+    one = page(*HEAD, *rows, *totals("177.79", "177.79"))
+    reading, _ = invoice.read_all([(one, np.zeros((1200, 900, 3), np.uint8))])
+    [(left, top, right, bottom)] = looked
+    assert left < 480 < right < 560, "only the empty place below Qty"
+    assert (top, bottom) == (160, 178)
+    assert reading.lines[0].quantity == (D(second) if second else None)
+    assert reading.sure == sure
 
 
 def test_a_credit_note() -> None:
