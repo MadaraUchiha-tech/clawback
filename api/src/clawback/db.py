@@ -1,0 +1,60 @@
+"""Connections, and the one door through which a business's data is reached."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from importlib import resources
+from typing import Any
+from uuid import UUID
+
+from psycopg import Connection
+from psycopg.rows import DictRow, dict_row
+from psycopg_pool import ConnectionPool
+
+Db = Connection[DictRow]
+Pool = ConnectionPool[Db]
+
+
+class NotSafe(Exception):
+    """The database user can see through row-level security."""
+
+
+def open_pool(url: str, size: int = 5) -> Pool:
+    # prepare_threshold=None: connection poolers such as Neon's don't keep prepared statements
+    options: dict[str, Any] = {"row_factory": dict_row, "prepare_threshold": None}
+    return ConnectionPool(url, min_size=0, max_size=size, timeout=10, max_idle=60, kwargs=options, open=True)
+
+
+@contextmanager
+def tenant(pool: Pool, business: UUID) -> Iterator[Db]:
+    """A transaction that can only see and change the rows of one business."""
+    with pool.connection() as db, db.transaction():
+        db.execute("SELECT set_config('app.business', %s, true)", [str(business)])
+        yield db
+
+
+def migrate(pool: Pool) -> list[str]:
+    folder = resources.files(__package__).joinpath("migrations")
+    files = sorted((f for f in folder.iterdir() if f.name.endswith(".sql")), key=lambda f: f.name)
+    with pool.connection() as db, db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(727001)")  # two servers starting together: one waits
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS migrations (name text PRIMARY KEY, at timestamptz DEFAULT now())"
+        )
+        done = {row["name"] for row in db.execute("SELECT name FROM migrations")}
+        missing = [f for f in files if f.name not in done]
+        for file in missing:
+            db.execute(file.read_text())
+            db.execute("INSERT INTO migrations (name) VALUES (%s)", [file.name])
+        return [file.name for file in missing]
+
+
+def check_role(pool: Pool) -> None:
+    """Superusers and BYPASSRLS roles ignore the policies, so the app refuses to start with one."""
+    with pool.connection() as db:
+        role = db.execute(
+            "SELECT rolsuper OR rolbypassrls AS unsafe FROM pg_roles WHERE rolname = current_user"
+        ).fetchone()
+    if role and role["unsafe"]:
+        raise NotSafe("This database user can bypass row-level security. Use an ordinary user.")

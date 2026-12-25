@@ -1,0 +1,231 @@
+-- Every table that belongs to a business carries its id, and PostgreSQL itself refuses to show or change
+-- another business's rows (see the policies at the end). Forgetting a WHERE can't leak anything.
+
+CREATE TABLE users (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    email text NOT NULL,
+    name text NOT NULL,
+    password_hash text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX users_email ON users (lower(email));
+
+CREATE TABLE businesses (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    currency char(3) NOT NULL DEFAULT 'GBP',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz  -- demo businesses only
+);
+
+CREATE TABLE members (
+    business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    role text NOT NULL CHECK (role IN ('owner', 'staff')),
+    PRIMARY KEY (business_id, user_id)
+);
+
+CREATE TABLE sessions (
+    token_hash bytea PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE attempts (  -- failed sign-ins, to slow down guessing
+    key text NOT NULL,
+    at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX attempts_recent ON attempts (key, at);
+
+CREATE TABLE suppliers (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
+    name text NOT NULL,
+    email text,
+    claim_hours int NOT NULL DEFAULT 48 CHECK (claim_hours BETWEEN 1 AND 2160),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (business_id, id)
+);
+CREATE UNIQUE INDEX suppliers_name ON suppliers (business_id, lower(name));
+
+CREATE TABLE products (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    business_id uuid NOT NULL,
+    supplier_id uuid NOT NULL,
+    name text NOT NULL,
+    unit text,
+    is_charge boolean NOT NULL DEFAULT false,  -- a surcharge or delivery fee, not something you can count
+    UNIQUE (business_id, id),
+    FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE product_keys (  -- the ways a supplier writes the same product
+    business_id uuid NOT NULL,
+    supplier_id uuid NOT NULL,
+    key text NOT NULL,
+    product_id uuid NOT NULL,
+    PRIMARY KEY (supplier_id, key),
+    FOREIGN KEY (business_id, product_id) REFERENCES products (business_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE prices (  -- an agreed price holds until the next one starts, so two can never overlap
+    business_id uuid NOT NULL,
+    product_id uuid NOT NULL,
+    starts date NOT NULL,
+    amount numeric(12, 4) NOT NULL CHECK (amount >= 0),
+    agreed_by uuid REFERENCES users ON DELETE SET NULL,
+    PRIMARY KEY (product_id, starts),
+    FOREIGN KEY (business_id, product_id) REFERENCES products (business_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE documents (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
+    sha256 bytea NOT NULL,
+    media_type text NOT NULL,
+    content bytea NOT NULL,
+    uploaded_by uuid REFERENCES users ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (business_id, id),
+    UNIQUE (business_id, sha256)  -- the same file twice is the same document
+);
+
+CREATE TABLE pages (  -- the straightened pictures that people see
+    business_id uuid NOT NULL,
+    document_id uuid NOT NULL,
+    number int NOT NULL,
+    width int NOT NULL,
+    height int NOT NULL,
+    jpeg bytea NOT NULL,
+    PRIMARY KEY (document_id, number),
+    FOREIGN KEY (business_id, document_id) REFERENCES documents (business_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE jobs (
+    document_id uuid PRIMARY KEY,
+    business_id uuid NOT NULL,
+    status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'running', 'done', 'failed')),
+    attempts int NOT NULL DEFAULT 0,
+    run_after timestamptz NOT NULL DEFAULT now(),
+    lease_until timestamptz,
+    lease uuid,
+    error text,
+    FOREIGN KEY (business_id, document_id) REFERENCES documents (business_id, id) ON DELETE CASCADE
+);
+CREATE INDEX jobs_ready ON jobs (run_after) WHERE status IN ('waiting', 'running');
+
+CREATE TABLE invoices (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    business_id uuid NOT NULL,
+    document_id uuid NOT NULL UNIQUE,
+    supplier_id uuid,
+    supplier_text text,  -- what the paper says
+    number text,
+    day date,
+    is_credit boolean NOT NULL DEFAULT false,
+    goods numeric(12, 2),
+    tax numeric(12, 2),
+    total numeric(12, 2),
+    status text NOT NULL CHECK (status IN ('review', 'checked')),
+    doubts jsonb NOT NULL DEFAULT '[]',
+    text text NOT NULL DEFAULT '',
+    version int NOT NULL DEFAULT 1,  -- goes up with every change, so two people can't overwrite each other
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (business_id, id),
+    FOREIGN KEY (business_id, document_id) REFERENCES documents (business_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id)
+);
+CREATE INDEX invoices_recent ON invoices (business_id, created_at DESC);
+CREATE INDEX invoices_same ON invoices (supplier_id, number);
+
+CREATE TABLE lines (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    business_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    position int NOT NULL,
+    product_id uuid,
+    code text,
+    description text NOT NULL,
+    unit text,
+    quantity numeric(12, 3),
+    price numeric(12, 4),
+    discount numeric(5, 2),
+    total numeric(12, 2),
+    received numeric(12, 3),  -- empty means everything arrived
+    page int NOT NULL DEFAULT 0,
+    box jsonb,
+    doubts jsonb NOT NULL DEFAULT '[]',
+    UNIQUE (business_id, id),
+    UNIQUE (invoice_id, position),
+    FOREIGN KEY (business_id, invoice_id) REFERENCES invoices (business_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (business_id, product_id) REFERENCES products (business_id, id)
+);
+CREATE INDEX lines_product ON lines (product_id);
+
+CREATE TABLE claims (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    business_id uuid NOT NULL,
+    supplier_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'sent', 'settled', 'closed')),
+    amount numeric(12, 2) NOT NULL CHECK (amount >= 0),
+    deadline timestamptz NOT NULL,
+    sent_at timestamptz,
+    message text,
+    closed_reason text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (business_id, id),
+    UNIQUE (invoice_id),
+    FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id),
+    FOREIGN KEY (business_id, invoice_id) REFERENCES invoices (business_id, id) ON DELETE CASCADE
+);
+CREATE INDEX claims_open ON claims (business_id, status, deadline);
+
+CREATE TABLE problems (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    business_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    line_id uuid,
+    kind text NOT NULL CHECK (kind IN ('price', 'short', 'sum', 'charge', 'duplicate', 'footing')),
+    amount numeric(12, 2) NOT NULL CHECK (amount > 0),
+    detail jsonb NOT NULL DEFAULT '{}',
+    dismissed boolean NOT NULL DEFAULT false,
+    UNIQUE NULLS NOT DISTINCT (invoice_id, line_id, kind),
+    FOREIGN KEY (business_id, invoice_id) REFERENCES invoices (business_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (business_id, line_id) REFERENCES lines (business_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE credits (  -- money that came back. One credit note can settle several claims.
+    business_id uuid NOT NULL,
+    claim_id uuid NOT NULL,
+    note_id uuid NOT NULL,
+    amount numeric(12, 2) NOT NULL CHECK (amount > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (claim_id, note_id),
+    FOREIGN KEY (business_id, claim_id) REFERENCES claims (business_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (business_id, note_id) REFERENCES invoices (business_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE events (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
+    at timestamptz NOT NULL DEFAULT now(),
+    actor text NOT NULL,
+    kind text NOT NULL,
+    invoice_id uuid,
+    data jsonb NOT NULL DEFAULT '{}'
+);
+CREATE INDEX events_recent ON events (business_id, id DESC);
+
+-- "FORCE" makes the policies apply to the owner of the tables too, which is who the app signs in as.
+DO $$
+DECLARE name text;
+BEGIN
+    FOREACH name IN ARRAY ARRAY['suppliers', 'products', 'product_keys', 'prices', 'documents', 'pages', 'invoices',
+                                'lines', 'claims', 'problems', 'credits', 'events'] LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', name);
+        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', name);
+        EXECUTE format('CREATE POLICY own_rows ON %I USING (business_id = nullif(current_setting(''app.business'', true), '''')::uuid)', name);
+    END LOOP;
+END $$;

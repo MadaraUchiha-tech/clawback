@@ -1,0 +1,183 @@
+"""The reader without the camera: words with positions go in, an invoice comes out."""
+
+from datetime import date
+from decimal import Decimal as D
+
+import pytest
+
+from clawback.reading.invoice import ALONE, HARD, SUMS, read
+from clawback.reading.numbers import day, guess, money, number
+from clawback.reading.words import Page, Word
+
+COLUMNS = (40, 160, 480, 560, 660, 780)
+
+
+def page(*rows: list[str], tilt: float = 0.0, score: float = 0.99) -> Page:
+    words = []
+    for n, row in enumerate(rows):
+        for x, text in zip(COLUMNS, row, strict=False):
+            if text:
+                y, right = 40 + 30 * n + x * tilt, x + 9 * len(text)
+                words.append(
+                    Word(
+                        text,
+                        score,
+                        (
+                            (x, y),
+                            (right, y + 9 * len(text) * tilt),
+                            (right, y + 18 + 9 * len(text) * tilt),
+                            (x, y + 18),
+                        ),
+                    )
+                )
+    return Page(900, 1200, tuple(words))
+
+
+HEAD = [
+    ["Harbour & Vale Provisions"],
+    ["Invoice no: HV-2088"],
+    ["Date: 14/12/2026"],
+    ["Code", "Description", "Qty", "UOM", "Price", "Total"],
+]
+
+
+def totals(goods: str, total: str) -> list[list[str]]:
+    return [["", "", "", "", "Goods", goods], ["", "", "", "", "TOTAL", total]]
+
+
+def test_reads_an_invoice() -> None:
+    reading = read(
+        [
+            page(
+                *HEAD,
+                ["TOM025", "PLUM TOMATOES 6KG", "4", "BX", "11.40", "45.60"],
+                ["SALMFS", "SALMON SIDE", "7.385", "KG", "17.90", "132.19"],
+                *totals("177.79", "177.79"),
+            )
+        ]
+    )
+    assert (reading.supplier, reading.number, reading.day) == (
+        "Harbour & Vale Provisions",
+        "HV-2088",
+        date(2026, 12, 14),
+    )
+    assert [(x.code, x.description, x.quantity, x.unit, x.price, x.total) for x in reading.lines] == [
+        ("TOM025", "PLUM TOMATOES 6KG", D(4), "BX", D("11.40"), D("45.60")),
+        ("SALMFS", "SALMON SIDE", D("7.385"), "KG", D("17.90"), D("132.19")),
+    ]
+    assert reading.sure
+
+
+@pytest.mark.parametrize("tilt", [-0.06, 0.06])
+def test_a_tilted_page(tilt: float) -> None:
+    rows = [
+        ["A10" + str(n), f"PRODUCT NUMBER {n}", str(n), "EA", "2.50", f"{2.5 * n:.2f}"] for n in range(1, 9)
+    ]
+    assert read([page(*HEAD, *rows, *totals("90.00", "90.00"), tilt=tilt)]).sure
+
+
+def test_a_misread_number_is_noticed() -> None:
+    reading = read(
+        [page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.90", "45.60"], *totals("45.60", "45.60"))]
+    )
+    assert reading.lines[0].doubts == [SUMS]
+    assert not reading.sure
+
+
+def test_a_missing_line_is_noticed() -> None:
+    reading = read(
+        [page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"], *totals("95.60", "95.60"))]
+    )
+    assert "the lines add up to 45.60" in reading.doubts[0]
+
+
+def test_blurry_numbers_are_fine_only_if_every_sum_works() -> None:
+    line = ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"]
+    assert read([page(*HEAD, line, *totals("45.60", "45.60"), score=0.6)]).sure
+    assert HARD in read([page(*HEAD, line, *totals("49.60", "49.60"), score=0.6)]).lines[0].doubts
+
+
+def test_a_unit_glued_to_the_quantity() -> None:
+    [line] = read(
+        [page(*HEAD, ["TOM025", "PLUM TOMATOES", "4BX", "", "11.40", "45.60"], *totals("45.60", "45.60"))]
+    ).lines
+    assert (line.quantity, line.unit, line.description, line.doubts) == (D(4), "BX", "PLUM TOMATOES", [])
+
+
+def test_a_currency_sign_read_as_a_five() -> None:
+    reading = read(
+        [page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"], *totals("545.60", "C45.60"))]
+    )
+    assert (reading.goods, reading.total, reading.doubts) == (D("45.60"), D("45.60"), [])
+
+
+def test_a_product_called_net_is_not_a_net_total() -> None:
+    reading = read(
+        [
+            page(
+                *HEAD,
+                ["40221", "Red onions net 10kg", "2", "BAG", "6.35", "12.70"],
+                *totals("12.70", "12.70"),
+            )
+        ]
+    )
+    assert reading.lines[0].description == "Red onions net 10kg"
+    assert reading.sure
+
+
+def test_an_invoice_without_unit_prices() -> None:
+    head = [*HEAD[:3], ["Code", "Description", "Qty", "", "", "Amount"]]
+    line = ["TOM025", "PLUM TOMATOES", "4", "", "", "45.60"]
+    assert read([page(*head, line, *totals("45.60", "45.60"))]).lines[0].price == D("11.4")
+    assert ALONE in read([page(*head, line, *totals("49.60", "49.60"))]).lines[0].doubts
+
+
+def test_a_credit_note() -> None:
+    assert read([page(["Fresco Imports"], ["CREDIT NOTE"], ["Credit note no: CN-778"])]).is_credit
+
+
+def test_nothing_on_the_page() -> None:
+    assert read([page()]).doubts[0] == "no lines were found"
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1,234.50", "1234.50"),
+        ("1.234,50", "1234.50"),
+        ("1,250", "1250"),
+        ("1.250", "1.250"),
+        ("£12.00", "12.00"),
+        ("(4.50)", "-4.50"),
+        ("1l.40", "11.40"),
+        ("12.5O", "12.50"),
+        ("6KG", None),
+        ("80/20", None),
+        ("TOM025", None),
+        ("", None),
+        ("-", None),
+    ],
+)
+def test_numbers(text: str, value: str | None) -> None:
+    assert number(text) == (D(value) if value else None)
+
+
+def test_damaged_numbers() -> None:
+    assert (guess("3-352"), guess("6CS"), guess("TOM")) == (D("3.352"), D(6), None)
+    assert (money("C692.73"), money("Co.00"), money("B12")) == (D("692.73"), D("0.00"), None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "14/12/2026",
+        "2026-12-14",
+        "14 Dec 2026",
+        "14th December 2026",
+        "Dec 14, 2026",
+        "14.12.26",
+        "12/14/2026",
+    ],
+)
+def test_dates(text: str) -> None:
+    assert day(f"Date: {text}") == date(2026, 12, 14)

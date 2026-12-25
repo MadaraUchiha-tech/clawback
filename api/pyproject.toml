@@ -1,0 +1,55 @@
+[project]
+name = "clawback"
+version = "0.1.0"
+description = "Finds what suppliers overcharge and gets it back."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "argon2-cffi>=25",
+    "fastapi>=0.120",
+    "numpy>=2",
+    "onnxruntime>=1.20",
+    "opencv-python-headless>=4.10",
+    "psycopg[binary,pool]>=3.2",
+    "pydantic>=2.12",
+    "pypdfium2>=4.30",
+    "python-multipart>=0.0.20",
+    "rapidocr>=3.4",
+    "uvicorn>=0.38",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "hypothesis>=6.179.0",
+    "mypy>=1.18",
+    "pillow>=11",
+    "pixeltable-pgserver>=0.7.2",
+    "pytest>=8",
+    "pytest-xdist>=3.6",
+    "ruff>=0.13",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# rapidocr asks for the desktop build of OpenCV, which needs a display library that servers don't have.
+override-dependencies = ["opencv-python ; python_version < '0'"]
+
+[tool.ruff]
+line-length = 110
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PT", "C4", "S", "ASYNC"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S311"]
+"evals/**" = ["S101", "S311", "S603"]
+[tool.mypy]
+strict = true
+files = ["src"]
+[[tool.mypy.overrides]]
+module = ["rapidocr.*", "pypdfium2.*", "cv2.*"]
+ignore_missing_imports = true
+[tool.pytest.ini_options]
+testpaths = ["tests"]
