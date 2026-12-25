@@ -69,13 +69,13 @@ Apple laptop that was busy with other work:
 
 | Screen | Median | Slowest of 30 |
 | --- | --- | --- |
-| Home | 18 ms | 69 ms |
-| Invoices | 8 ms | 49 ms |
-| Search for a product | 57 ms | 93 ms |
-| One invoice | 9 ms | 37 ms |
-| Claims | 16 ms | 69 ms |
-| Suppliers | 24 ms | 52 ms |
-| One supplier with 60 products | 56 ms | 115 ms |
+| Home | 21 ms | 26 ms |
+| Invoices | 9 ms | 12 ms |
+| Search for a product | 30 ms | 50 ms |
+| One invoice | 12 ms | 17 ms |
+| Claims | 19 ms | 55 ms |
+| Suppliers | 19 ms | 24 ms |
+| One supplier with 60 products | 37 ms | 66 ms |
 
 On the same laptop, reading a photo took three to six seconds and a scan with ten pages 50 seconds. A worker needs up to 760 MB of
 memory for that, and doesn't grow when it reads one photo after another.

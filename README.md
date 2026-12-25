@@ -53,7 +53,7 @@ http://localhost:8000. For a real server, see [Running it](docs/running.md).
 | Of those invoices, accepted although something was wrong | 0 of 50 |
 | Amounts read right on photos of 100 real till receipts | 239 of 246 |
 | Of those receipts, accepted although something was wrong | 0 of 100 |
-| Every screen with 40,000 invoices in the database, median | under 60 ms |
+| Every screen with 40,000 invoices in the database, median | under 40 ms |
 
 Till receipts have no column headings, so Clawback asks a person about each of them. It hasn't been tested on a large set of real
 supplier invoices, because no public one exists. [Testing](docs/testing.md) explains how to repeat all of this.
@@ -65,8 +65,8 @@ The parts that took the most thought:
 
 - **Reading:** open-source text recognition gives words with places. The rest is geometry and arithmetic: straighten the page, find
   the columns, and accept only a reading in which the numbers prove each other.
-- **Money:** every cent is claimed at most once, even if a line is overpriced, short and added up wrong at the same time. Random
-  tests check this on thousands of generated invoices.
+- **Money:** every cent is claimed at most once, even if a line is overpriced, short and added up wrong at the same time. Every
+  test run checks this on 2,000 random lines.
 - **Many people and machines at once:** workers can die, two people can correct the same invoice, and the same photo can arrive
   twenty times in one second. Each case has a rule and a test.
 - **Separate businesses:** PostgreSQL itself hides other businesses' rows, so a forgotten filter in a query shows nothing.

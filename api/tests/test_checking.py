@@ -3,7 +3,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from clawback import letters
@@ -103,6 +103,7 @@ prices = st.decimals("0.01", "500", places=2)
 amounts = st.decimals("0.001", "200", places=3)
 
 
+@settings(max_examples=2000)
 @given(amounts, prices, prices, amounts, st.sampled_from([0, 5, 10]), st.decimals("-20", "20", places=2))
 def test_claims_leave_exactly_what_should_have_been_paid(
     quantity: D, price: D, agreed: D, received: D, discount: int, difference: D
