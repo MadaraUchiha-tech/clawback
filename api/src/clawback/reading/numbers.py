@@ -8,6 +8,7 @@ from decimal import Decimal
 
 _LOOKALIKES = str.maketrans({"O": "0", "o": "0", "l": "1", "I": "1", "|": "1", "S": "5", "B": "8"})
 _NUMBER = re.compile(r"^[-(]?[£€$₹]?-?(\d{1,3}(?:[,. ]\d{3})+|\d+)?([.,]\d{1,4})?\)?-?(?:CR)?$")
+_MEASURES = r"(?:kg|g|ml|cl|ltr|l|ct|cm)"
 _MONTHS = {name: n for n, name in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}  # fmt: skip
 
@@ -47,9 +48,15 @@ def guess(text: str) -> Decimal | None:
     """What a damaged number might have been, such as "3-352" or "6CS". Only use it if a sum confirms it."""
     if match := re.fullmatch(r"(\d+(?:\.\d+)?)[A-Za-z]{1,6}", text):
         return Decimal(match[1])
-    if match := re.fullmatch(r"(\d+)[-:;'~_](\d{2,3})", text):
-        return Decimal(f"{match[1]}.{match[2]}")
+    if match := re.fullmatch(r"[£€$₹]?(\d{1,3}(?:,\d{3})+|\d+)[-:;'~_](\d{2,3})", text):
+        return Decimal(f"{match[1].replace(',', '')}.{match[2]}")
     return None
+
+
+def mend(text: str) -> str:
+    """Repairs numbers inside a product name: "24x33oml" is 24x330ml and "ikg" is 1kg. "2oz" stays as it is."""
+    text = re.sub(rf"(?<=\d)[oO](?=\d|{_MEASURES}\b|x\d|$|\s)", "0", text)
+    return re.sub(rf"(?<![A-Za-z\d])[il](?={_MEASURES}\b)", "1", text)
 
 
 def percent(text: str) -> Decimal | None:

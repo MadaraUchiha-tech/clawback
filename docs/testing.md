@@ -1,0 +1,80 @@
+# Testing
+
+```sh
+cd api
+uv run pytest -m "not slow" -n auto   # rules, API and database, about ten seconds
+uv run pytest -m slow -n 2            # reads real pictures, about a minute
+uv run mypy && uv run ruff check .
+
+cd ../web
+npm run check && npm test             # types, style and small functions
+npm run build && npm run e2e          # a real browser, desktop and phone
+```
+
+The tests need no setup. They start a PostgreSQL of their own, because the most important rules live in the database and a fake
+one would prove nothing. Set `TEST_DATABASE_URL` to use another server. The browser tests start the whole product. Add
+`BROWSER_CHANNEL=chrome` to use an installed Chrome.
+
+## What is tested where
+
+| Question | Test |
+| --- | --- |
+| Is a cent ever claimed twice, or more claimed than billed? | `test_checking.py`, with random invoices |
+| What do two people or twenty uploads at the same moment do? | `test_invoices.py`, `test_intake.py`, with threads |
+| What if a worker dies, or comes back after it was given up? | `test_intake.py` |
+| Can another business, a stranger or a staff member reach something they shouldn't? | `test_api.py`, which goes through every address the API has |
+| Are photos read right, and is a doubt raised if not? | `test_reading.py`, `test_samples.py` |
+| Does email arrive, once, also after the mail server was down? | `test_mail.py`, with a small mail server |
+| Does a whole claim work, from the photo to the credit note? | `web/tests/claims.spec.ts` |
+| Can everybody use every screen, also with a keyboard, a screen reader or a phone? | `web/tests/screens.spec.ts`, with axe |
+
+## Measuring the reader
+
+The numbers in the README come from these scripts, not from the tests.
+
+**Generated invoices.** `evals/make_invoices.py` makes invoices in many layouts and turns them into bad phone photos: tilted, bent,
+blurred, noisy and unevenly lit. `evals/score.py` compares what was read with the truth.
+
+```sh
+uv run --with pillow python evals/make_invoices.py /tmp/invoices 50 8000   # folder, how many, seed
+uv run python evals/score.py /tmp/invoices
+```
+
+It needs Chrome to draw the invoices. Set `CHROME` if it's not where macOS puts it.
+
+A set is blind only once. As soon as I've looked at its mistakes and corrected the reader, its score says nothing about the next
+invoice. So here are the last two sets, each scored before anybody looked at it:
+
+| 50 new invoices | Lines read exactly right | Accepted without a person | Accepted although wrong |
+| --- | --- | --- | --- |
+| Seed 7000 | 358 of 370 (96.8%) | 41 | 0 |
+| Seed 8000, after the correction | 388 of 390 (99.5%) | 46 | 0 |
+
+The first set showed that a decimal point in old-style figures is easily read as a hyphen, so 165.35 became 165-35 and the line was
+lost. The reader now takes the likely number, and keeps it in doubt until the whole invoice adds up. Both sets use the same five
+layouts, so an unusual one can do worse.
+
+**Real photos.** `evals/receipts.py` uses 100 real till receipts from [CORD](https://github.com/clovaai/cord) (Park et al. 2019,
+CC BY 4.0). They aren't invoices, but they are real, crumpled paper photographed by real people. 239 of 246 amounts and 240 of 251
+product names were read right. None was turned into the right line, because till receipts have no column headings, and none was
+accepted by mistake.
+
+What is missing is a large set of real supplier invoices. No public one exists, so the truth about messy suppliers will only come
+from use.
+
+## Measuring speed
+
+`uv run python evals/speed.py` fills a database with 40,000 invoices for ten businesses and measures each screen's request. On an
+Apple laptop that was busy with other work:
+
+| Screen | Median | Slowest of 30 |
+| --- | --- | --- |
+| Home | 18 ms | 69 ms |
+| Invoices | 8 ms | 49 ms |
+| Search for a product | 57 ms | 93 ms |
+| One invoice | 9 ms | 37 ms |
+| Claims | 16 ms | 69 ms |
+| Suppliers | 24 ms | 52 ms |
+| One supplier with 60 products | 56 ms | 115 ms |
+
+Reading a photo takes two to four seconds of one processor.

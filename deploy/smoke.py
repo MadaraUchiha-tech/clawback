@@ -22,7 +22,8 @@ def main(site: str, photo: str) -> None:
     def call(method: str, path: str, body: bytes | None = None, kind: str = "application/json") -> Any:
         request = urllib.request.Request(site + path, body, {"Origin": site, "Content-Type": kind}, method=method)  # noqa: S310
         with opener.open(request, timeout=60) as answer:
-            return json.load(answer)
+            content = answer.read()
+            return json.loads(content) if content else None
 
     assert call("GET", "/api/health")["ok"]
     call("POST", "/api/demo", b"")

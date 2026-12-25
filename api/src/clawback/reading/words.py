@@ -13,6 +13,8 @@ import pypdfium2
 
 # A small file can hold a picture of a billion pixels. OpenCV refuses anything above this.
 os.environ["OPENCV_IO_MAX_IMAGE_PIXELS"] = str(50_000_000)
+# ONNX Runtime reports its use to Microsoft, unless this is set before it loads.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 import cv2
 
 Point = tuple[float, float]

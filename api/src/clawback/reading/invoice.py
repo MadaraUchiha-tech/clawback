@@ -9,7 +9,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import permutations, product
 
-from .numbers import day, guess, money, number, percent
+from .numbers import day, guess, mend, money, number, percent
 from .rows import Row, Token, rows_of
 from .words import Page
 
@@ -18,6 +18,7 @@ SURE = 0.80  # below this score, a line needs more proof than its own sum
 SUMS = "quantity × price doesn't give the line total"
 HARD = "the numbers are hard to read"
 ALONE = "no unit price is printed to check the total with"
+UNCLEAR = "the quantity is hard to read, and no unit price is printed to check it with"
 
 _HEADINGS = {
     "code": {"code", "sku", "ref", "item#", "product#", "stock", "art"},
@@ -226,7 +227,7 @@ def _read_line(row: Row, columns: dict[str, float], width: int) -> Line | None:
         quantity, price, total = values[quantity_at], values[price_at], values[total_at]
         used = {quantity_at, price_at, total_at}
     else:
-        picked = _by_columns(row, numbers, columns, width)
+        picked = _by_columns(row, numbers, guesses, columns, width)
         if picked is None:
             return None
         used = set(picked.values())
@@ -236,9 +237,11 @@ def _read_line(row: Row, columns: dict[str, float], width: int) -> Line | None:
         quantity_at = picked.get("quantity", -1)
         if price is None and quantity and total is not None and "price" not in columns:
             price = (total / quantity).quantize(Decimal("0.0001")).normalize()
-            doubts.append(ALONE)
+            doubts.append(UNCLEAR if quantity_at in dict(guesses) else ALONE)
         else:
             doubts.append(SUMS)
+        if used & dict(guesses).keys():
+            doubts.append(HARD)
     if any(row[at].score < SURE for at in used):
         doubts.append(HARD)
 
@@ -262,7 +265,7 @@ def _read_line(row: Row, columns: dict[str, float], width: int) -> Line | None:
     if not name:
         return None
     return Line(
-        description=" ".join(name),
+        description=mend(" ".join(name)),
         code=code,
         quantity=quantity,
         unit=unit,
@@ -317,12 +320,17 @@ def _by_sums(
 
 
 def _by_columns(
-    row: Row, numbers: list[tuple[int, Decimal]], columns: dict[str, float], width: int
+    row: Row,
+    numbers: list[tuple[int, Decimal]],
+    guesses: list[tuple[int, Decimal]],
+    columns: dict[str, float],
+    width: int,
 ) -> dict[str, int] | None:
+    """The numbers below their headings. A damaged one stays in doubt until the whole invoice adds up."""
     picked: dict[str, int] = {}
     for column in ("total", "price", "quantity"):
         free = (
-            [(abs(row[at].x - columns[column]), at) for at, _ in numbers if at not in picked.values()]
+            [(abs(row[at].x - columns[column]), at) for at, _ in (*numbers, *guesses) if at not in picked.values()]
             if column in columns
             else []
         )

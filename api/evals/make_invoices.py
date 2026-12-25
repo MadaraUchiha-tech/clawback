@@ -1,6 +1,7 @@
 """Makes invoices in many layouts, and turns them into bad phone photos. We know the right answer for each."""
 
 import json
+import os
 import random
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 GOODS = [
     ("TOM025", "TOMS PLUM ITAL 6KG BX", "BX", 11.4), ("OILEV5", "OLIVE OIL EXT VIRGIN 5LTR", "EA", 38.95),
     ("CHKBR5", "CHICKEN BRST SKNLS 5KG", "CS", 31.2), ("BUT250", "BUTTER UNSLTD 40X250G", "CS", 74),
@@ -39,8 +40,8 @@ STYLES = [
 ]  # fmt: skip
 
 
-# Layouts that the reader was never tuned on
-UNSEEN = [
+# Layouts for the blind runs, from seed 1000 on. The reader's rules were first written without them.
+MORE_STYLES = [
     {
         "font": "Trebuchet MS",
         "size": 13,
@@ -70,7 +71,7 @@ def cents(value: Decimal) -> Decimal:
 
 def invoice(seed: int) -> tuple[str, dict]:
     rng = random.Random(seed)
-    styles = UNSEEN if seed >= 1000 else STYLES
+    styles = MORE_STYLES if seed >= 1000 else STYLES
     style = styles[seed % len(styles)]
     columns, supplier = style["columns"], rng.choice(SUPPLIERS)
     day = date(2026, 1, 5) + timedelta(days=rng.randrange(340))

@@ -126,7 +126,7 @@ export function Landing() {
 					<section className="prose">
 						<h2>How well does it read?</h2>
 						<p style={{ marginTop: 10 }}>
-							On 50 invoices it had never seen it read 411 of 414 lines exactly right. It checks itself with
+							On 50 invoices it had never seen it read 388 of 390 lines exactly right. It checks itself with
 							the sums on the invoice, and it asked about the other three. Those invoices were computer-made,
 							then blurred, tilted and shaded like bad phone photos.
 						</p>

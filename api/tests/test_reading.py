@@ -5,9 +5,9 @@ from decimal import Decimal as D
 
 import pytest
 
-from clawback.reading.invoice import ALONE, HARD, SUMS, Reading
+from clawback.reading.invoice import ALONE, HARD, SUMS, UNCLEAR, Reading
 from clawback.reading.invoice import read as read_pages
-from clawback.reading.numbers import day, guess, money, number
+from clawback.reading.numbers import day, guess, mend, money, number
 from clawback.reading.words import Page, Word
 
 
@@ -128,6 +128,23 @@ def test_an_invoice_without_unit_prices() -> None:
     line = ["TOM025", "PLUM TOMATOES", "4", "", "", "45.60"]
     assert read([page(*head, line, *totals("45.60", "45.60"))]).lines[0].price == D("11.4")
     assert ALONE in read([page(*head, line, *totals("49.60", "49.60"))]).lines[0].doubts
+
+
+def test_a_decimal_point_that_was_read_as_a_hyphen() -> None:
+    """Old-style figures do that: 165.35 becomes 165-35."""
+    head = [*HEAD[:3], ["Code", "Description", "Qty", "", "", "Amount"]]
+    whole, weighed = ["TOM025", "PLUM TOMATOES", "4", "", "", "45-60"], ["SALMFS", "SALMON", "5-405", "", "", "54.40"]
+    reading = read([page(*head, whole, *totals("45-60", "$45-60"))])
+    assert (reading.lines[0].total, reading.total, reading.sure) == (D("45.60"), D("45.60"), True)
+    assert not read([page(*head, whole, *totals("49.60", "49.60"))]).sure
+    [line] = read([page(*head, weighed, *totals("54.40", "54.40"))]).lines
+    assert (line.quantity, line.doubts) == (D("5.405"), [UNCLEAR]), "no sum can prove this quantity"
+
+
+def test_numbers_inside_names() -> None:
+    names = {"Sparkling water 24x33oml": "Sparkling water 24x330ml", "Red onions 1okg": "Red onions 10kg",
+             "Mozzarella ikg": "Mozzarella 1kg", "Steak 8oz": "Steak 8oz", "Oil 5ltr": "Oil 5ltr"}  # fmt: skip
+    assert [mend(name) for name in names] == list(names.values())
 
 
 def test_a_credit_note() -> None:

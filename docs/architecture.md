@@ -33,10 +33,10 @@ sequenceDiagram
   W->>D: invoice, lines, problems, claim
   P->>A: what didn't arrive
   A->>D: check again
-  P->>A: finish the claim
+  P->>A: send the claim
   A->>D: lock the invoice, make the supplier's link
   P->>S: letter from the person's own mailbox
-  S->>A: accepts or objects, without an account
+  S->>A: opens the page, accepts or objects, without an account
   P->>A: photo of the credit note
   W->>D: match it with the claim
 ```
@@ -82,6 +82,7 @@ erDiagram
   documents ||--o{ pages : shows
   documents ||--o| invoices : "is read as"
   invoices ||--o{ lines : lists
+  lines ||--o| proofs : "is shown by"
   lines }o--o| products : "is for"
   invoices ||--o{ problems : has
   invoices ||--o| claims : "leads to"
@@ -93,8 +94,11 @@ erDiagram
 The tables are in [`001_init.sql`](../api/src/clawback/migrations/001_init.sql), with comments. Three rules live there and not
 only in Python:
 
-- **One business can't see another.** Row-level security is on for every table that belongs to a business, also for the owner of
-  the tables. Each transaction says for whom it works. A forgotten `WHERE` returns nothing instead of a stranger's invoices.
+- **One business can't see another.** Row-level security is on for everything a business owns, from suppliers to events, also for
+  the owner of the tables. Each transaction says for whom it works. A forgotten `WHERE` returns nothing instead of a stranger's
+  invoices. The tables that are needed before it's known who is asking can't have it: users, members, sessions, invitations,
+  password links, claim links and the queue. They hold no invoices, and only `accounts.py`, `claims.py`, `intake.py` and
+  `chores.py` touch them.
 - **Links stay inside a business.** Foreign keys include the business, so a line can't point to somebody else's product.
 - **Money is `numeric`,** travels as text and is never a floating-point number on the server.
 
@@ -110,18 +114,39 @@ only in Python:
 | Two people correct one invoice | Each change names the version it is based on. The second gets a message instead of overwriting |
 | Two invoices of one supplier arrive together | The supplier is locked first, then the invoice, always in this order |
 | A claim changes after it was sent | Sending locks the numbers. The letter, the supplier's page and the claim always say the same |
+| A letter never left the mailbox | The claim can be taken back until the supplier has opened it. The old link stops working |
+| Two workers send the same reminder | The claims stay locked until the email is out, and the other worker skips them |
 
 ## Security
 
-- Passwords are hashed with Argon2id. Session, invitation and claim links are 32 random bytes. The database keeps only hashes of
-  the first two. A claim link is stored as it is, because the letter shows it again, and it opens one claim only.
+- Passwords are hashed with Argon2id. Sessions, invitations, password links and claim links are long random values. The database
+  keeps only hashes of the first three. A claim link is stored as it is, because the letter shows it again, and it opens one
+  claim only.
+- Asking for a password link gives the same answer, equally fast, whether there is such an account or not. Using it signs the
+  person out everywhere else.
 - The session cookie is `__Host-`, `HttpOnly`, `Secure` and `SameSite=Lax`. Changes from another website are refused by their
   `Origin`.
 - The app's database user can't change tables or rewrite the history, and the app refuses to start as a user who could skip
   row-level security.
+- Invoices are read on the server itself and sent to nobody. The runtime under the reader reports its use to its maker by default,
+  so Clawback switches that off before it loads.
 - Uploads are recognised by their content, limited in bytes, pixels and pages, and always decoded before anyone sees them.
 - Sign-ins, registrations, demos, uploads, invitations and answers have limits that all servers share.
 - Logs contain the pattern of an address, never the address itself, so no link or name ends up in them.
+
+## Time
+
+A supplier's deadline runs from the delivery: from the moment the invoice was added, or from the end of the day printed on it if
+it was added later. So a photo of an old invoice doesn't get new time.
+
+The sample restaurant always lives on 15 December 2026, because the dates on its photographed invoices can't move along. Each
+business has a clock (`businesses.clock`, usually zero), and `business_now()` in the database is the only place that knows.
+
+## Email
+
+Optional, with `SMTP_URL`. Clawback writes only to its own users: a link for a forgotten password, and one reminder when a claim has
+less than fourteen hours left. The worker sends reminders inside the transaction that marks them. If the mail server is down, the
+next round tries again.
 
 ## Growing
 

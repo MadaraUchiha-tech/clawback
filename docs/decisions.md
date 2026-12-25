@@ -29,7 +29,8 @@ be wrong, and one wrong claim makes a supplier ignore the next ten. So the perso
 ## 5. Letters leave from the person's own mailbox
 
 The supplier knows the address, answers go to the right place, and no letter ends up as spam from an unknown sender. It costs one
-more click, and Clawback can't see whether the letter really left. *Think again* when somebody has too many claims to click.
+more click, and Clawback can't see whether the letter really left. So it says what it knows, which is whether the supplier has
+opened the page, and a claim that never left can be taken back. *Think again* when somebody has too many claims to click.
 
 ## 6. The supplier answers without an account
 
@@ -45,3 +46,9 @@ count are made on the server with `Decimal`.
 
 One count can change a claim, a deadline, a total and three lists. Instead of describing these connections a second time in the
 browser, it asks the server again. It costs a few small requests per click, and it removes a whole class of stale numbers.
+
+## 9. The demo is the product
+
+Visitors get a restaurant of their own for three hours, made by the same code that runs for everybody: its photos were read by the
+reader, and its claims were found by the checks. It costs a few hundred kilobytes per visitor and a limit on how many can be open.
+In return, nothing in the demo can be nicer than the product.
