@@ -23,10 +23,7 @@ def test_names_ignore_case_and_spacing() -> None:
     ],
 )
 def test_similar_names_need_the_same_size(text: str, expected: str | None) -> None:
-    assert (
-        closest(text, {"OLIVE OIL EXTRA VIRGIN 5LTR": "oil5", "OLIVE OIL EXTRA VIRGIN 1LTR": "oil1"})
-        == expected
-    )
+    assert closest(text, {"OLIVE OIL EXTRA VIRGIN 5LTR": "oil5", "OLIVE OIL EXTRA VIRGIN 1LTR": "oil1"}) == expected
 
 
 def test_charges() -> None:

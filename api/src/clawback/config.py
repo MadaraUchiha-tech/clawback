@@ -26,11 +26,11 @@ class Settings:
             raise SystemExit("DATABASE_URL is not set. See .env.example.")
         return Settings(
             database_url=url,
-            origin=os.environ.get("ORIGIN", Settings.origin).rstrip("/"),
+            origin=os.environ.get("ORIGIN", "http://localhost:5173").rstrip("/"),
             demo=_flag("DEMO"),
             inline_reading=_flag("INLINE_READING"),
             trust_proxy=_flag("TRUST_PROXY"),
-            max_upload=int(os.environ.get("MAX_UPLOAD", Settings.max_upload)),
+            max_upload=int(os.environ.get("MAX_UPLOAD", "4000000")),
         )
 
 

@@ -60,20 +60,12 @@ def check(lines: Sequence[BilledLine], goods: Decimal | None) -> list[Problem]:
     problems = [problem for line in lines for problem in _check_line(line)]
     billed = sum((line.total for line in lines if line.total is not None), NOTHING)
     if goods is not None and goods - billed >= CENT:
-        problems.append(
-            Problem("footing", goods - billed, None, {"lines": plain(billed), "charged": plain(goods)})
-        )
+        problems.append(Problem("footing", goods - billed, None, {"lines": plain(billed), "charged": plain(goods)}))
     return problems
 
 
 def _check_line(line: BilledLine) -> list[Problem]:
-    if (
-        line.quantity is None
-        or line.price is None
-        or line.total is None
-        or line.total <= 0
-        or line.quantity <= 0
-    ):
+    if line.quantity is None or line.price is None or line.total is None or line.total <= 0 or line.quantity <= 0:
         return []
     if line.is_charge:
         allowed = line.agreed if line.agreed is not None else NOTHING
@@ -83,7 +75,9 @@ def _check_line(line: BilledLine) -> list[Problem]:
     problems = []
     price = line.price * (1 - (line.discount or NOTHING) / 100)
     should_be = money(line.quantity * price)
-    if line.total - should_be >= CENT:
+    # A price that was worked out from the total has been rounded, and that isn't the supplier's mistake.
+    slack = line.quantity * Decimal("0.00005") if price != money(price) else NOTHING
+    if line.total - should_be >= CENT + slack:
         problems.append(Problem("sum", line.total - should_be, line.id, {"should_be": plain(should_be)}))
 
     received = line.quantity if line.received is None else min(max(line.received, NOTHING), line.quantity)
@@ -104,10 +98,9 @@ def _check_line(line: BilledLine) -> list[Problem]:
 
 
 _SAME = {
-    name: group.split()[0]
-    for group in ("EA EACH", "CS CASE CASES", "BX BOX BOXES", "BAG BAGS", "SK SACK SACKS", "KG KGS KILO", "TIN TINS",
-                  "BTL BOTTLE BOTTLES", "TRAY TRAYS", "PK PACK PKT PACKS", "DZ DOZ DOZEN", "UN UNIT UNITS")
-    for name in group.split()
+    "EACH": "EA", "CASE": "CS", "CASES": "CS", "BOX": "BX", "BOXES": "BX", "BAGS": "BAG", "SACK": "SK",
+    "SACKS": "SK", "KGS": "KG", "KILO": "KG", "TINS": "TIN", "BOTTLE": "BTL", "BOTTLES": "BTL",
+    "TRAYS": "TRAY", "PACK": "PK", "PACKS": "PK", "PKT": "PK", "DOZ": "DZ", "DOZEN": "DZ", "UNITS": "UNIT",
 }  # fmt: skip
 
 

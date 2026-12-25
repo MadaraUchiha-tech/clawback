@@ -13,7 +13,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from psycopg.errors import UniqueViolation
 
-from .db import Db, Pool
+from .db import Db, Pool, one
 from .errors import Conflict, NotFound, NotSignedIn, TooMany
 
 SESSION = timedelta(days=30)
@@ -21,7 +21,7 @@ INVITE = timedelta(days=7)
 Role = Literal["owner", "staff"]
 
 _hasher = PasswordHasher()
-# Checked when an email is unknown, so that it takes as long as a wrong password and gives nothing away.
+# Checked when an email is unknown, so that the answer takes as long as for a wrong password.
 _nobody = _hasher.hash(secrets.token_hex(16))
 
 
@@ -38,7 +38,7 @@ class Session:
 
 
 def limit(pool: Pool, key: str, most: int, window: timedelta) -> None:
-    """Allows ``most`` uses of a key within the window. Counted in the database, so it holds for all servers."""
+    """Allows ``most`` uses of a key within the window. All servers share the count."""
     with pool.connection() as db, db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [key])
         db.execute("DELETE FROM attempts WHERE key = %s AND at < now() - %s", [key, window])
@@ -51,10 +51,7 @@ def limit(pool: Pool, key: str, most: int, window: timedelta) -> None:
 def register(pool: Pool, email: str, password: str, name: str, business: str, currency: str) -> str:
     with pool.connection() as db, db.transaction():
         user = _add_user(db, email, password, name)
-        row = db.execute(
-            "INSERT INTO businesses (name, currency) VALUES (%s, %s) RETURNING id", [business, currency]
-        ).fetchone()
-        assert row
+        row = one(db, "INSERT INTO businesses (name, currency) VALUES (%s, %s) RETURNING id", [business, currency])
         db.execute("INSERT INTO members VALUES (%s, %s, 'owner')", [row["id"], user])
         return start_session(db, user, row["id"])
 
@@ -62,13 +59,13 @@ def register(pool: Pool, email: str, password: str, name: str, business: str, cu
 def _add_user(db: Db, email: str, password: str, name: str) -> UUID:
     try:
         with db.transaction():
-            row = db.execute(
+            row = one(
+                db,
                 "INSERT INTO users (email, name, password_hash) VALUES (%s, %s, %s) RETURNING id",
                 [email, name, _hasher.hash(password)],
-            ).fetchone()
+            )
     except UniqueViolation:
         raise Conflict("There is already an account with this email address.") from None
-    assert row
     return UUID(str(row["id"]))
 
 
@@ -91,9 +88,7 @@ def sign_in(pool: Pool, email: str, password: str) -> str:
 
 def start_session(db: Db, user: UUID, business: UUID, lasts: timedelta = SESSION) -> str:
     token = secrets.token_urlsafe(32)
-    db.execute(
-        "INSERT INTO sessions VALUES (%s, %s, %s, now() + %s)", [_digest(token), user, business, lasts]
-    )
+    db.execute("INSERT INTO sessions VALUES (%s, %s, %s, now() + %s)", [_digest(token), user, business, lasts])
     return token
 
 
@@ -130,9 +125,7 @@ def sign_out(pool: Pool, token: str) -> None:
 def invite(pool: Pool, business: UUID, role: Role) -> str:
     token = secrets.token_urlsafe(24)
     with pool.connection() as db:
-        db.execute(
-            "INSERT INTO invites VALUES (%s, %s, %s, now() + %s)", [_digest(token), business, role, INVITE]
-        )
+        db.execute("INSERT INTO invites VALUES (%s, %s, %s, now() + %s)", [_digest(token), business, role, INVITE])
     return token
 
 

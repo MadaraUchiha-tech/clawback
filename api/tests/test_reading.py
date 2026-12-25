@@ -5,9 +5,15 @@ from decimal import Decimal as D
 
 import pytest
 
-from clawback.reading.invoice import ALONE, HARD, SUMS, read
+from clawback.reading.invoice import ALONE, HARD, SUMS, Reading
+from clawback.reading.invoice import read as read_pages
 from clawback.reading.numbers import day, guess, money, number
 from clawback.reading.words import Page, Word
+
+
+def read(pages: list[Page]) -> Reading:
+    return read_pages(pages)[0]
+
 
 COLUMNS = (40, 160, 480, 560, 660, 780)
 
@@ -70,24 +76,18 @@ def test_reads_an_invoice() -> None:
 
 @pytest.mark.parametrize("tilt", [-0.06, 0.06])
 def test_a_tilted_page(tilt: float) -> None:
-    rows = [
-        ["A10" + str(n), f"PRODUCT NUMBER {n}", str(n), "EA", "2.50", f"{2.5 * n:.2f}"] for n in range(1, 9)
-    ]
+    rows = [["A10" + str(n), f"PRODUCT NUMBER {n}", str(n), "EA", "2.50", f"{2.5 * n:.2f}"] for n in range(1, 9)]
     assert read([page(*HEAD, *rows, *totals("90.00", "90.00"), tilt=tilt)]).sure
 
 
 def test_a_misread_number_is_noticed() -> None:
-    reading = read(
-        [page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.90", "45.60"], *totals("45.60", "45.60"))]
-    )
+    reading = read([page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.90", "45.60"], *totals("45.60", "45.60"))])
     assert reading.lines[0].doubts == [SUMS]
     assert not reading.sure
 
 
 def test_a_missing_line_is_noticed() -> None:
-    reading = read(
-        [page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"], *totals("95.60", "95.60"))]
-    )
+    reading = read([page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"], *totals("95.60", "95.60"))])
     assert "the lines add up to 45.60" in reading.doubts[0]
 
 
@@ -105,9 +105,7 @@ def test_a_unit_glued_to_the_quantity() -> None:
 
 
 def test_a_currency_sign_read_as_a_five() -> None:
-    reading = read(
-        [page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"], *totals("545.60", "C45.60"))]
-    )
+    reading = read([page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"], *totals("545.60", "C45.60"))])
     assert (reading.goods, reading.total, reading.doubts) == (D("45.60"), D("45.60"), [])
 
 
@@ -181,3 +179,10 @@ def test_damaged_numbers() -> None:
 )
 def test_dates(text: str) -> None:
     assert day(f"Date: {text}") == date(2026, 12, 14)
+
+
+def test_a_table_that_goes_on_over_the_page() -> None:
+    first = page(*HEAD, ["TOM025", "PLUM TOMATOES", "4", "BX", "11.40", "45.60"])
+    second = page(["LEM113", "LEMONS", "2", "BX", "18.20", "36.40"], *totals("82.00", "82.00"))
+    reading, places = read_pages([first, second])
+    assert (len(reading.lines), places, reading.sure) == (2, [0, 1], True)

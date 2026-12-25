@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import os
+import threading
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
-import cv2
 import numpy as np
 import pypdfium2
+
+# A small file can hold a picture of a billion pixels. OpenCV refuses anything above this.
+os.environ["OPENCV_IO_MAX_IMAGE_PIXELS"] = str(50_000_000)
+import cv2
 
 Point = tuple[float, float]
 Image = np.ndarray[Any, np.dtype[np.uint8]]
 MAX_SIDE = 2200  # larger photos take longer and don't read better
+MAX_PAGES = 10
+_pdf_lock = threading.Lock()  # PDFium can only do one thing at a time
+_reader_lock = threading.Lock()  # and reading already uses every core it may
 
 
 class UnreadableFile(Exception):
@@ -37,28 +45,31 @@ class Page:
 def _reader() -> Any:
     from rapidocr import RapidOCR
 
-    # Its check for upside-down words turns "9.89" into "68.6", so it stays off.
-    return RapidOCR(params={"Global.log_level": "error", "Global.use_cls": False})
+    return RapidOCR(
+        params={
+            "Global.log_level": "error",
+            "Global.use_cls": False,  # its check for upside-down words turns "9.89" into "68.6"
+            "EngineConfig.onnxruntime.intra_op_num_threads": int(os.environ.get("READER_THREADS", "2")),
+        }
+    )
 
 
 def open_image(data: bytes) -> Image:
-    image = cv2.imdecode(
-        np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR
-    )  # also applies the camera's rotation
+    try:
+        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)  # also turns it upright
+    except cv2.error as error:
+        raise UnreadableFile("This picture is too large.") from error
     if image is None:
-        raise UnreadableFile("This isn't an image we can open.")
-    return shrink(image)  # type: ignore[arg-type]
-
-
-def shrink(image: Image) -> Image:
+        raise UnreadableFile("This isn't a picture we can open.")
     scale = MAX_SIDE / max(image.shape[:2])
-    if scale >= 1:
-        return image
-    return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)  # type: ignore[return-value]
+    if scale < 1:
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return image  # type: ignore[return-value]
 
 
 def read_image(image: Image) -> Page:
-    found = _reader()(image)
+    with _reader_lock:
+        found = _reader()(image)
     words = []
     if found.boxes is not None:
         for box, text, score in zip(found.boxes, found.txts, found.scores, strict=True):
@@ -68,21 +79,28 @@ def read_image(image: Image) -> Page:
     return Page(image.shape[1], image.shape[0], tuple(words))
 
 
-def read_pdf(data: bytes, max_pages: int = 10) -> list[tuple[Page, Image]]:
+def read_pdf(data: bytes) -> list[tuple[Page, Image]]:
     """Uses the text inside the PDF if there is any. Scanned PDFs are read like photos."""
-    try:
-        document = pypdfium2.PdfDocument(data)
-    except pypdfium2.PdfiumError as error:
-        raise UnreadableFile("This PDF is damaged or has a password.") from error
-    pages = []
-    for index in range(min(len(document), max_pages)):
-        pdf_page = document[index]
-        scale = MAX_SIDE / max(pdf_page.get_size())
-        image = pdf_page.render(scale=scale, rev_byteorder=False).to_numpy()[:, :, :3].copy()
-        words = _pdf_words(pdf_page, scale)
-        page = Page(image.shape[1], image.shape[0], words) if len(words) >= 10 else read_image(image)
-        pages.append((page, image))
-    return pages
+    printed = []
+    with _pdf_lock:
+        try:
+            document = pypdfium2.PdfDocument(data)
+        except pypdfium2.PdfiumError as error:
+            raise UnreadableFile("This PDF is damaged or has a password.") from error
+        try:
+            if len(document) > MAX_PAGES:
+                raise UnreadableFile(f"This PDF has {len(document)} pages. The limit is {MAX_PAGES}.")
+            for index in range(len(document)):
+                pdf_page = document[index]
+                scale = MAX_SIDE / max(pdf_page.get_size())
+                image = pdf_page.render(scale=scale).to_numpy()[:, :, :3].copy()
+                printed.append((image, _pdf_words(pdf_page, scale)))
+        finally:
+            document.close()
+    return [
+        (Page(image.shape[1], image.shape[0], words) if len(words) >= 10 else read_image(image), image)
+        for image, words in printed
+    ]
 
 
 def _pdf_words(pdf_page: Any, scale: float) -> tuple[Word, ...]:
@@ -96,3 +114,8 @@ def _pdf_words(pdf_page: Any, scale: float) -> tuple[Word, ...]:
             x0, x1, y0, y1 = (v * scale for v in (left, right, height - top, height - bottom))
             words.append(Word(" ".join(text.split()), 1.0, ((x0, y0), (x1, y0), (x1, y1), (x0, y1))))
     return tuple(words)
+
+
+def to_jpeg(image: Image) -> bytes:
+    _, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return encoded.tobytes()

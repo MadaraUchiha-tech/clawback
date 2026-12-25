@@ -104,7 +104,5 @@ def _split(word: Word, slope: _Slopes, middle: float) -> list[Token]:
         way = x - middle
         half = y - way / 2 * slope(x, y)
         flat = y - way * slope(middle + way / 2, half)
-        tokens.append(
-            Token(text, word.score, min(box[0][0], box[3][0]), max(box[1][0], box[2][0]), flat, height, box)
-        )
+        tokens.append(Token(text, word.score, min(box[0][0], box[3][0]), max(box[1][0], box[2][0]), flat, height, box))
     return tokens

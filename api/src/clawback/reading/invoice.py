@@ -31,7 +31,10 @@ _HEADINGS = {
     "tax": {"vat", "tax", "gst", "v"},
 }
 _UNITS = frozenset(
-    ["kg", "g", "gm", "lb", "lbs", "oz", "ltr", "lt", "l", "ml", "ea", "each", "cs", "case", "cases", "bx", "box", "boxes", "pk", "pkt", "pack", "bag", "bags", "sk", "sack", "tin", "tins", "btl", "bottle", "doz", "dz", "tray", "trays", "crate", "ct", "pc", "pcs", "nos", "roll", "tub", "bunch", "un", "unit", "units"]
+    """
+    kg g gm lb lbs oz ltr lt l ml ea each cs case cases bx box boxes pk pkt pack bag bags sk sack tin tins btl
+    bottle doz dz tray trays crate ct pc pcs nos roll tub bunch un unit units
+    """.split()
 )
 _GOODS = re.compile(r"(sub[- ]?total|goods|net|nett|total (net|goods|before|excl)|taxable)\b", re.I)
 _TAX = re.compile(r"(total )?(vat|tax|gst|cgst|sgst|igst)\b", re.I)
@@ -85,23 +88,26 @@ class Reading:
         return not self.doubts and all(not line.doubts for line in self.lines)
 
 
-def read(pages: Iterable[Page]) -> Reading:
+def read(pages: Iterable[Page]) -> tuple[Reading, list[int]]:
+    """The invoice, and the page that each of its lines is on."""
     reading = Reading()
+    places: list[int] = []
     columns: dict[str, float] = {}
     texts: list[str] = []
     pieces: list[str] = []
     sums = Sums()
-    for page in pages:
+    for at, page in enumerate(pages):
         rows = rows_of(page)
         texts += [_text(row) for row in rows]
         pieces += [word.text for word in page.words]
         columns = _read_page(rows, page, columns, reading, sums)
+        places += [at] * (len(reading.lines) - len(places))
     reading.text = "\n".join(texts)
     _read_details(texts, pieces, reading)
     lines = sum((line.total for line in reading.lines if line.total is not None), Decimal(0))
     _settle(sums, lines, reading)
     _check(reading, lines)
-    return reading
+    return reading, places
 
 
 def _text(row: Row) -> str:
@@ -326,9 +332,7 @@ def _read_details(rows: list[str], pieces: list[str], reading: Reading) -> None:
     for text in [*pieces, *rows]:
         if match := _INVOICE_NUMBER.search(text):
             found = match[1] or match[2]
-            reading.number = re.sub(
-                r"(?<=[A-Z0-9])[il](?=\d)", "1", re.sub(r"(?<=\d)[oO](?=\d|$)", "0", found)
-            )
+            reading.number = re.sub(r"(?<=[A-Z0-9])[il](?=\d)", "1", re.sub(r"(?<=\d)[oO](?=\d|$)", "0", found))
             break
     dated = [text for text in [*pieces, *rows] if re.search(r"\bdate\b", text, re.I)]
     reading.day = next((found for text in [*dated, *rows] if (found := day(text))), None)
@@ -345,13 +349,9 @@ def _check(reading: Reading, lines: Decimal) -> None:
         reading.doubts.append("no lines were found")
         return
     lines = sum((line.total for line in reading.lines if line.total is not None), Decimal(0))
-    goods = (
-        reading.goods if reading.goods is not None else reading.total and reading.total - (reading.tax or 0)
-    )
+    goods = reading.goods if reading.goods is not None else reading.total and reading.total - (reading.tax or 0)
     if goods is not None and lines == goods:
-        for (
-            line
-        ) in reading.lines:  # every number was used in two sums that work, so blurry print doesn't matter
+        for line in reading.lines:  # every number was used in two sums that work, so blurry print doesn't matter
             line.doubts = [doubt for doubt in line.doubts if doubt not in (HARD, ALONE)]
     elif goods is not None:
         reading.doubts.append(f"the lines add up to {lines}, but the invoice says {goods}")

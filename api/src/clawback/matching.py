@@ -8,9 +8,7 @@ from difflib import SequenceMatcher
 
 # Letters and digits that a camera confuses. Both sides are folded, so it doesn't matter which was right.
 _ALIKE = str.maketrans("OILSBZ", "011582")
-_CHARGES = re.compile(
-    r"\b(sur ?charge|delivery|carriage|fuel|handling|minimum order|small order|deposit|fee)\b", re.I
-)
+_CHARGES = re.compile(r"\b(sur ?charge|delivery|carriage|fuel|handling|minimum order|small order|deposit|fee)\b", re.I)
 
 
 def key_of(code: str | None, description: str) -> str:
@@ -21,9 +19,7 @@ def key_of(code: str | None, description: str) -> str:
 
 
 def _fold(description: str) -> str:
-    words = re.findall(
-        r"[A-Z0-9.]+", re.sub(r"(?<=\d)\s+(?=(?:KG|G|L|LTR|ML|CL|LB|OZ|CT)\b)", "", description.upper())
-    )
+    words = re.findall(r"[A-Z0-9.]+", re.sub(r"(?<=\d)\s+(?=(?:KG|G|L|LTR|ML|CL|LB|OZ|CT)\b)", "", description.upper()))
     return " ".join(word.translate(_ALIKE) for word in words)
 
 
@@ -49,8 +45,23 @@ def closest(description: str, known: Mapping[str, str]) -> str | None:
 
 
 def _sizes(folded: str) -> list[str]:
-    return sorted(
-        word
-        for word in folded.split()
-        if any(c.isdigit() for c in word) and re.search(r"\d", word) and len(word) <= 9 and word[0].isdigit()
-    )
+    return sorted(word for word in folded.split() if word[0].isdigit() and len(word) <= 9)
+
+
+def fold_number(text: str) -> str:
+    """HV-208841 and HV2O8841 are the same invoice number."""
+    return re.sub(r"[^A-Z0-9]", "", text.upper()).translate(_ALIKE)
+
+
+def same_name(text: str, known: Mapping[str, str]) -> str | None:
+    """The supplier (id by name) whose name this is, allowing for a misread letter or a missing "Ltd"."""
+
+    def clean(name: str) -> str:
+        return _fold(re.sub(r"\b(LTD|LIMITED|LLC|INC|PLC|GMBH|PVT|CO)\b", "", name.upper()))
+
+    scored = [
+        (SequenceMatcher(None, clean(text), clean(name), autojunk=False).ratio(), identity)
+        for name, identity in known.items()
+    ]
+    score, identity = max(scored, default=(0, None))
+    return identity if score > 0.87 else None

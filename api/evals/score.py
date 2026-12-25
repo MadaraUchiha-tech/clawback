@@ -14,7 +14,7 @@ from clawback.reading.words import open_image, read_image
 def one(path: Path) -> dict:
     truth = json.loads(path.with_suffix(".json").read_text())
     start = time.perf_counter()
-    reading = read([read_image(open_image(path.read_bytes()))])
+    reading, _ = read([read_image(open_image(path.read_bytes()))])
     seconds = time.perf_counter() - start
     has_price = [line["price"] is not None for line in truth["lines"]]  # some layouts don't print one
     keys = ("quantity", "price", "total") if all(has_price) else ("quantity", "total")
@@ -24,11 +24,7 @@ def one(path: Path) -> dict:
     silent = (
         0
         if reading.doubts
-        else sum(
-            1
-            for line, values in zip(reading.lines, got, strict=True)
-            if not line.doubts and values not in wanted
-        )
+        else sum(1 for line, values in zip(reading.lines, got, strict=True) if not line.doubts and values not in wanted)
     )
     details = (
         reading.number == truth["number"],

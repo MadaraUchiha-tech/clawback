@@ -83,9 +83,7 @@ def invoice(seed: int) -> tuple[str, dict]:
     ]
     for code, name, unit, price in rng.sample(GOODS, rng.randrange(3, 14)):
         price = cents(Decimal(str(price)) * Decimal(rng.randrange(92, 112)) / 100)
-        quantity = (
-            Decimal(rng.randrange(900, 14000)) / 1000 if unit == "KG" else Decimal(rng.randrange(1, 13))
-        )
+        quantity = Decimal(rng.randrange(900, 14000)) / 1000 if unit == "KG" else Decimal(rng.randrange(1, 13))
         discount = Decimal(rng.choice([0, 0, 5, 10])) if "Disc%" in columns else Decimal(0)
         total = cents(quantity * price * (1 - discount / 100))
         lines.append(

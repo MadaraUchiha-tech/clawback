@@ -62,9 +62,7 @@ def day(text: str) -> date | None:
     year = month = date_ = 0
     if match := re.search(r"\b(20\d\d)[-/.](\d{1,2})[-/.](\d{1,2})\b", text):
         year, month, date_ = map(int, match.groups())
-    elif match := re.search(
-        r"\b(\d{1,2})(?:st|nd|rd|th)?[-/. ]*([a-z]{3})[a-z]*[-/., ]*(20\d\d|\d\d)\b", text
-    ):
+    elif match := re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?[-/. ]*([a-z]{3})[a-z]*[-/., ]*(20\d\d|\d\d)\b", text):
         date_, month, year = int(match[1]), _MONTHS.get(match[2], 0), int(match[3])
     elif match := re.search(r"\b([a-z]{3})[a-z]*\.? *(\d{1,2})(?:st|nd|rd|th)?,? *(20\d\d)\b", text):
         month, date_, year = _MONTHS.get(match[1], 0), int(match[2]), int(match[3])

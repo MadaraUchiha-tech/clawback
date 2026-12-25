@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from importlib import resources
-from typing import Any
+from typing import Any, LiteralString
 from uuid import UUID
 
 from psycopg import Connection
@@ -34,14 +34,20 @@ def tenant(pool: Pool, business: UUID) -> Iterator[Db]:
         yield db
 
 
+def one(db: Db, query: LiteralString, values: Sequence[Any] = ()) -> DictRow:
+    """For queries that always give a row."""
+    row = db.execute(query, values).fetchone()
+    if row is None:
+        raise LookupError("The query gave no row.")
+    return row
+
+
 def migrate(pool: Pool) -> list[str]:
     folder = resources.files(__package__).joinpath("migrations")
     files = sorted((f for f in folder.iterdir() if f.name.endswith(".sql")), key=lambda f: f.name)
     with pool.connection() as db, db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(727001)")  # two servers starting together: one waits
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS migrations (name text PRIMARY KEY, at timestamptz DEFAULT now())"
-        )
+        db.execute("CREATE TABLE IF NOT EXISTS migrations (name text PRIMARY KEY, at timestamptz DEFAULT now())")
         done = {row["name"] for row in db.execute("SELECT name FROM migrations")}
         missing = [f for f in files if f.name not in done]
         for file in missing:

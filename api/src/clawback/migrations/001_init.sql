@@ -32,7 +32,7 @@ CREATE TABLE sessions (
     expires_at timestamptz NOT NULL
 );
 
-CREATE TABLE attempts (  -- failed sign-ins, to slow down guessing
+CREATE TABLE attempts (  -- counts sign-ins, uploads and demos, to slow down abuse
     key text NOT NULL,
     at timestamptz NOT NULL DEFAULT now()
 );
@@ -74,7 +74,7 @@ CREATE TABLE prices (  -- an agreed price holds until the next one starts, so tw
     product_id uuid NOT NULL,
     starts date NOT NULL,
     amount numeric(12, 4) NOT NULL CHECK (amount >= 0),
-    agreed_by uuid REFERENCES users ON DELETE SET NULL,
+    agreed boolean NOT NULL,  -- false: nobody agreed to it, it's just what an invoice said
     PRIMARY KEY (product_id, starts),
     FOREIGN KEY (business_id, product_id) REFERENCES products (business_id, id) ON DELETE CASCADE
 );
@@ -91,13 +91,13 @@ CREATE TABLE documents (
     UNIQUE (business_id, sha256)  -- the same file twice is the same document
 );
 
-CREATE TABLE pages (  -- the straightened pictures that people see
+CREATE TABLE pages (  -- the pictures that people see
     business_id uuid NOT NULL,
     document_id uuid NOT NULL,
     number int NOT NULL,
     width int NOT NULL,
     height int NOT NULL,
-    jpeg bytea NOT NULL,
+    jpeg bytea,  -- empty if the uploaded file itself is the picture
     PRIMARY KEY (document_id, number),
     FOREIGN KEY (business_id, document_id) REFERENCES documents (business_id, id) ON DELETE CASCADE
 );
@@ -122,22 +122,26 @@ CREATE TABLE invoices (
     supplier_id uuid,
     supplier_text text,  -- what the paper says
     number text,
+    number_key text,  -- the number without anything a camera could confuse
     day date,
     is_credit boolean NOT NULL DEFAULT false,
     goods numeric(12, 2),
     tax numeric(12, 2),
     total numeric(12, 2),
-    status text NOT NULL CHECK (status IN ('review', 'checked')),
+    status text NOT NULL CHECK (status IN ('review', 'checked', 'copy')),
+    copy_of uuid,  -- the same piece of paper, photographed again
     doubts jsonb NOT NULL DEFAULT '[]',
     text text NOT NULL DEFAULT '',
     version int NOT NULL DEFAULT 1,  -- goes up with every change, so two people can't overwrite each other
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (business_id, id),
     FOREIGN KEY (business_id, document_id) REFERENCES documents (business_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id)
+    FOREIGN KEY (business_id, supplier_id) REFERENCES suppliers (business_id, id),
+    CHECK ((status = 'copy') = (copy_of IS NOT NULL)),
+    CHECK (status = 'review' OR supplier_id IS NOT NULL)
 );
-CREATE INDEX invoices_recent ON invoices (business_id, created_at DESC);
-CREATE INDEX invoices_same ON invoices (supplier_id, number);
+CREATE INDEX invoices_recent ON invoices (business_id, created_at DESC, id DESC);
+CREATE INDEX invoices_same ON invoices (supplier_id, number_key);
 
 CREATE TABLE lines (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -172,7 +176,11 @@ CREATE TABLE claims (
     amount numeric(12, 2) NOT NULL CHECK (amount >= 0),
     deadline timestamptz NOT NULL,
     sent_at timestamptz,
+    chased_at timestamptz,
     message text,
+    answer text CHECK (answer IN ('accepted', 'disputed')),  -- from the supplier's own page
+    answer_text text,
+    answered_at timestamptz,
     closed_reason text,
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (business_id, id),
@@ -182,15 +190,30 @@ CREATE TABLE claims (
 );
 CREATE INDEX claims_open ON claims (business_id, status, deadline);
 
+CREATE TABLE claim_links (  -- lets a supplier open one claim without an account
+    token text PRIMARY KEY,
+    business_id uuid NOT NULL,
+    claim_id uuid NOT NULL UNIQUE,
+    expires_at timestamptz NOT NULL,
+    FOREIGN KEY (business_id, claim_id) REFERENCES claims (business_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE invites (
+    token_hash bytea PRIMARY KEY,
+    business_id uuid NOT NULL REFERENCES businesses ON DELETE CASCADE,
+    role text NOT NULL CHECK (role IN ('owner', 'staff')),
+    expires_at timestamptz NOT NULL
+);
+
 CREATE TABLE problems (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     business_id uuid NOT NULL,
     invoice_id uuid NOT NULL,
     line_id uuid,
-    kind text NOT NULL CHECK (kind IN ('price', 'short', 'sum', 'charge', 'duplicate', 'footing')),
+    kind text NOT NULL CHECK (kind IN ('price', 'short', 'sum', 'charge', 'footing', 'rise', 'twice')),
     amount numeric(12, 2) NOT NULL CHECK (amount > 0),
     detail jsonb NOT NULL DEFAULT '{}',
-    dismissed boolean NOT NULL DEFAULT false,
+    state text NOT NULL CHECK (state IN ('claimed', 'asking', 'dropped')),
     UNIQUE NULLS NOT DISTINCT (invoice_id, line_id, kind),
     FOREIGN KEY (business_id, invoice_id) REFERENCES invoices (business_id, id) ON DELETE CASCADE,
     FOREIGN KEY (business_id, line_id) REFERENCES lines (business_id, id) ON DELETE CASCADE
